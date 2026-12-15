@@ -1,0 +1,47 @@
+{
+  "name": "GetAPI - 03 Nano Banana 3 Product Poster Webhook",
+  "nodes": [
+    {
+      "parameters": { "path": "getapi-poster", "httpMethod": "POST", "responseMode": "responseNode" },
+      "id": "wh-3",
+      "name": "Poster Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.getapi.pro/v1beta/models/gemini-nano-banana-3:generateContent",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-goog-api-key", "value": "={{ $env.GETAPI_API_KEY }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [{ text: $json.body?.prompt || 'Minimalist studio product photography on travertine slab, 2K sharp daylight' }] }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { imageSize: '2K', aspectRatio: '3:4' } } }) }}"
+      },
+      "id": "gen-3",
+      "name": "Render with Nano Banana 3",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [500, 300]
+    },
+    {
+      "parameters": { "respondWith": "json", "responseBody": "={{ $json }}" },
+      "id": "resp-3",
+      "name": "Return Image Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [800, 300]
+    }
+  ],
+  "connections": {
+    "Poster Webhook": { "main": [[{ "node": "Render with Nano Banana 3", "type": "main", "index": 0 }]] },
+    "Render with Nano Banana 3": { "main": [[{ "node": "Return Image Response", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" }
+}

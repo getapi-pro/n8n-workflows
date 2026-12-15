@@ -1,0 +1,91 @@
+{
+  "name": "GetAPI - 05 MiniMax H3 Video + Speech 2.8 HD Voiceover",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "trigger-5",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [160, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.getapi.pro/v2/video_generation",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.GETAPI_API_KEY }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'minimax/minimax-h3', content: [{ type: 'text', text: 'Sunlight shimmering on architectural glass atrium, subtle tracking shot' }], resolution: '768P', ratio: '16:9', duration: 4 }) }}"
+      },
+      "id": "mm-vid-5",
+      "name": "Submit MiniMax H3 Video",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.getapi.pro/v1/t2a_v2",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.GETAPI_API_KEY }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'minimax/speech-2.8-hd', text: 'One USD balance for frontier coding and 4K AI video APIs.', stream: false, voice_setting: { voice_id: 'male-qn-qingse' }, audio_setting: { format: 'mp3', sample_rate: 32000 }, output_format: 'url' }) }}"
+      },
+      "id": "mm-tts-5",
+      "name": "Synthesize Speech 2.8 HD",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 420]
+    },
+    {
+      "parameters": { "amount": 10, "unit": "seconds" },
+      "id": "wait-5",
+      "name": "Wait 10s for H3 Video",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [700, 200]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://api.getapi.pro/v2/query/video_generation/' + $('Submit MiniMax H3 Video').item.json.task_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.GETAPI_API_KEY }}" }
+          ]
+        }
+      },
+      "id": "poll-5",
+      "name": "Poll MiniMax H3 Video",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [940, 200]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [[
+        { "node": "Submit MiniMax H3 Video", "type": "main", "index": 0 },
+        { "node": "Synthesize Speech 2.8 HD", "type": "main", "index": 0 }
+      ]]
+    },
+    "Submit MiniMax H3 Video": { "main": [[{ "node": "Wait 10s for H3 Video", "type": "main", "index": 0 }]] },
+    "Wait 10s for H3 Video": { "main": [[{ "node": "Poll MiniMax H3 Video", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" }
+}

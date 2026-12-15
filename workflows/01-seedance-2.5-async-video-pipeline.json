@@ -1,0 +1,111 @@
+{
+  "name": "GetAPI - 01 Seedance 2.5 Async Video Pipeline",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "trigger-1",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [180, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "prompt-1",
+              "name": "prompt",
+              "value": "Minimalist basalt courtyard bathed in sunrise light, smooth dolly",
+              "type": "string"
+            },
+            {
+              "id": "model-1",
+              "name": "model",
+              "value": "bytedance/seedance-2.5",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "id": "set-1",
+      "name": "Set Prompt",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [400, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.getapi.pro/api/v3/contents/generations/tasks",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.GETAPI_API_KEY }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $json.model, content: [{ type: 'text', text: $json.prompt }], duration: 5, resolution: '1080p' }) }}"
+      },
+      "id": "submit-1",
+      "name": "Submit Seedance 2.5 Task",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [640, 300]
+    },
+    {
+      "parameters": { "amount": 10, "unit": "seconds" },
+      "id": "wait-1",
+      "name": "Wait 10s",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [880, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://api.getapi.pro/api/v3/contents/generations/tasks/' + $('Submit Seedance 2.5 Task').item.json.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.GETAPI_API_KEY }}" }
+          ]
+        }
+      },
+      "id": "poll-1",
+      "name": "Poll Seedance Task Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "succeeded",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ]
+        }
+      },
+      "id": "if-1",
+      "name": "If Succeeded",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1360, 300]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": { "main": [[{ "node": "Set Prompt", "type": "main", "index": 0 }]] },
+    "Set Prompt": { "main": [[{ "node": "Submit Seedance 2.5 Task", "type": "main", "index": 0 }]] },
+    "Submit Seedance 2.5 Task": { "main": [[{ "node": "Wait 10s", "type": "main", "index": 0 }]] },
+    "Wait 10s": { "main": [[{ "node": "Poll Seedance Task Status", "type": "main", "index": 0 }]] },
+    "Poll Seedance Task Status": { "main": [[{ "node": "If Succeeded", "type": "main", "index": 0 }]] },
+    "If Succeeded": { "main": [[], [{ "node": "Wait 10s", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" }
+}

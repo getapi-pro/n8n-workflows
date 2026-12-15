@@ -1,0 +1,66 @@
+{
+  "name": "GetAPI - 04 Multi-Model LLM Router & /v1/generation Cost Receipt",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "trigger-4",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [180, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.getapi.pro/v1/responses",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.GETAPI_API_KEY }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "options": { "response": { "response": { "fullResponse": true } } },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'openai/gpt-6.3-astra', input: 'Summarize REST vs GraphQL trade-offs in 3 crisp bullet points.', max_output_tokens: 400 }) }}"
+      },
+      "id": "llm-4",
+      "name": "Call GPT-6.3 Astra Responses",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": { "amount": 2, "unit": "seconds" },
+      "id": "wait-4",
+      "name": "Wait 2s for Settlement",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://api.getapi.pro/v1/generation?id=' + ($('Call GPT-6.3 Astra Responses').item.json.headers['x-getapi-generation-id'] || '') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.GETAPI_API_KEY }}" }
+          ]
+        }
+      },
+      "id": "receipt-4",
+      "name": "Fetch /v1/generation Receipt",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [920, 300]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": { "main": [[{ "node": "Call GPT-6.3 Astra Responses", "type": "main", "index": 0 }]] },
+    "Call GPT-6.3 Astra Responses": { "main": [[{ "node": "Wait 2s for Settlement", "type": "main", "index": 0 }]] },
+    "Wait 2s for Settlement": { "main": [[{ "node": "Fetch /v1/generation Receipt", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" }
+}

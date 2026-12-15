@@ -1,0 +1,83 @@
+{
+  "name": "GetAPI - 02 Kling 4.0 & Wan 3.0 E-Commerce I2V Batch",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "trigger-2",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [180, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "m1", "name": "model", "value": "kuaishou/kling-4.0", "type": "string" },
+            { "id": "img1", "name": "img_url", "value": "https://example.com/product-hero.png", "type": "string" },
+            { "id": "p1", "name": "prompt", "value": "Gentle 15-degree camera orbit around matte ceramic mug on warm wood", "type": "string" }
+          ]
+        }
+      },
+      "id": "set-2",
+      "name": "Configure Product Shot",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [420, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.getapi.pro/api/v1/services/aigc/image2video/video-synthesis",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.GETAPI_API_KEY }}" },
+            { "name": "X-DashScope-Async", "value": "enable" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $json.model, input: { prompt: $json.prompt, img_url: $json.img_url }, parameters: { duration: 5, resolution: '1080P' } }) }}"
+      },
+      "id": "submit-2",
+      "name": "Submit I2V Task",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": { "amount": 10, "unit": "seconds" },
+      "id": "wait-2",
+      "name": "Wait 10s",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [920, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://api.getapi.pro/api/v1/tasks/' + ($('Submit I2V Task').item.json.output?.task_id || $('Submit I2V Task').item.json.task_id) }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.GETAPI_API_KEY }}" }
+          ]
+        }
+      },
+      "id": "poll-2",
+      "name": "Poll DashScope Task",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1160, 300]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": { "main": [[{ "node": "Configure Product Shot", "type": "main", "index": 0 }]] },
+    "Configure Product Shot": { "main": [[{ "node": "Submit I2V Task", "type": "main", "index": 0 }]] },
+    "Submit I2V Task": { "main": [[{ "node": "Wait 10s", "type": "main", "index": 0 }]] },
+    "Wait 10s": { "main": [[{ "node": "Poll DashScope Task", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" }
+}
