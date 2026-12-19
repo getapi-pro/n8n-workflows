@@ -2,110 +2,401 @@
   "name": "GetAPI - 01 Seedance 2.5 Async Video Pipeline",
   "nodes": [
     {
+      "parameters": {
+        "content": "## GetAPI 01: Seedance 2.5 Async Video Pipeline (Built-in Nodes)\n\n**Setup (2 minutes, works on n8n Cloud and self-hosted):**\n1. Create a **Header Auth** credential named `GetAPI Header Auth`:\n   - Name: `Authorization`\n   - Value: `Bearer sk-getapi-...` (create key at https://getapi.pro/keys)\n2. Select `GetAPI Header Auth` on both HTTP Request nodes (`Submit Seedance Task` and `Poll Seedance Status`).\n3. Edit `Configure Video Job` if needed, then click **Test workflow**. Polling stops automatically on `succeeded`, terminal failure, or `max_polls` (default `60` x `10s`).",
+        "height": 190,
+        "width": 860,
+        "color": 4
+      },
+      "id": "note-1",
+      "name": "Setup Instructions",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [160, 40]
+    },
+    {
       "parameters": {},
       "id": "trigger-1",
       "name": "Manual Trigger",
       "type": "n8n-nodes-base.manualTrigger",
       "typeVersion": 1,
-      "position": [180, 300]
+      "position": [160, 340]
     },
     {
       "parameters": {
         "assignments": {
           "assignments": [
             {
-              "id": "prompt-1",
+              "id": "cfg-model-1",
+              "name": "model",
+              "value": "bytedance/seedance-2.5",
+              "type": "string"
+            },
+            {
+              "id": "cfg-prompt-1",
               "name": "prompt",
               "value": "Minimalist basalt courtyard bathed in sunrise light, smooth dolly",
               "type": "string"
             },
             {
-              "id": "model-1",
-              "name": "model",
-              "value": "bytedance/seedance-2.5",
+              "id": "cfg-res-1",
+              "name": "resolution",
+              "value": "1080p",
               "type": "string"
+            },
+            {
+              "id": "cfg-dur-1",
+              "name": "duration",
+              "value": 5,
+              "type": "number"
+            },
+            {
+              "id": "cfg-int-1",
+              "name": "poll_interval_seconds",
+              "value": 10,
+              "type": "number"
+            },
+            {
+              "id": "cfg-max-1",
+              "name": "max_polls",
+              "value": 60,
+              "type": "number"
             }
           ]
-        }
+        },
+        "options": {}
       },
-      "id": "set-1",
-      "name": "Set Prompt",
+      "id": "set-cfg-1",
+      "name": "Configure Video Job",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
-      "position": [400, 300]
+      "position": [380, 340]
     },
     {
       "parameters": {
         "method": "POST",
         "url": "https://api.getapi.pro/api/v3/contents/generations/tasks",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.GETAPI_API_KEY }}" },
-            { "name": "Content-Type", "value": "application/json" }
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
           ]
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ model: $json.model, content: [{ type: 'text', text: $json.prompt }], duration: 5, resolution: '1080p' }) }}"
+        "jsonBody": "={{ JSON.stringify({ model: $json.model, content: [{ type: 'text', text: $json.prompt }], duration: $json.duration, resolution: $json.resolution }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          },
+          "timeout": 120000
+        }
       },
       "id": "submit-1",
-      "name": "Submit Seedance 2.5 Task",
+      "name": "Submit Seedance Task",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [640, 300]
+      "position": [620, 340],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_GETAPI_HEADER_AUTH_CREDENTIAL",
+          "name": "GetAPI Header Auth"
+        }
+      }
     },
     {
-      "parameters": { "amount": 10, "unit": "seconds" },
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "init-tid-1",
+              "name": "task_id",
+              "value": "={{ $json.body?.id || $json.body?.task_id || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "init-gid-1",
+              "name": "generation_id",
+              "value": "={{ $json.headers?.['x-getapi-generation-id'] || $json.body?.id || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "init-max-1",
+              "name": "max_polls",
+              "value": "={{ $('Configure Video Job').item.json.max_polls || 60 }}",
+              "type": "number"
+            },
+            {
+              "id": "init-int-1",
+              "name": "poll_interval_seconds",
+              "value": "={{ $('Configure Video Job').item.json.poll_interval_seconds || 10 }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "init-1",
+      "name": "Init Poll State",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [860, 340]
+    },
+    {
+      "parameters": {
+        "amount": "={{ $json.poll_interval_seconds || 10 }}",
+        "unit": "seconds"
+      },
       "id": "wait-1",
-      "name": "Wait 10s",
+      "name": "Wait Before Poll",
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
-      "position": [880, 300]
+      "position": [1100, 340]
     },
     {
       "parameters": {
         "method": "GET",
-        "url": "={{ 'https://api.getapi.pro/api/v3/contents/generations/tasks/' + $('Submit Seedance 2.5 Task').item.json.id }}",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.GETAPI_API_KEY }}" }
-          ]
+        "url": "={{ 'https://api.getapi.pro/api/v3/contents/generations/tasks/' + encodeURIComponent($json.task_id) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 60000
         }
       },
       "id": "poll-1",
-      "name": "Poll Seedance Task Status",
+      "name": "Poll Seedance Status",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [1120, 300]
+      "position": [1340, 340],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_GETAPI_HEADER_AUTH_CREDENTIAL",
+          "name": "GetAPI Header Auth"
+        }
+      }
     },
     {
       "parameters": {
-        "conditions": {
-          "conditions": [
+        "assignments": {
+          "assignments": [
             {
-              "leftValue": "={{ $json.status }}",
-              "rightValue": "succeeded",
-              "operator": { "type": "string", "operation": "equals" }
+              "id": "norm-tid-1",
+              "name": "task_id",
+              "value": "={{ $('Init Poll State').item.json.task_id }}",
+              "type": "string"
+            },
+            {
+              "id": "norm-gid-1",
+              "name": "generation_id",
+              "value": "={{ $('Init Poll State').item.json.generation_id }}",
+              "type": "string"
+            },
+            {
+              "id": "norm-att-1",
+              "name": "attempt",
+              "value": "={{ $runIndex + 1 }}",
+              "type": "number"
+            },
+            {
+              "id": "norm-max-1",
+              "name": "max_polls",
+              "value": "={{ $('Init Poll State').item.json.max_polls || 60 }}",
+              "type": "number"
+            },
+            {
+              "id": "norm-int-1",
+              "name": "poll_interval_seconds",
+              "value": "={{ $('Init Poll State').item.json.poll_interval_seconds || 10 }}",
+              "type": "number"
+            },
+            {
+              "id": "norm-status-1",
+              "name": "status",
+              "value": "={{ String($json.status || '').trim().toLowerCase() }}",
+              "type": "string"
+            },
+            {
+              "id": "norm-url-1",
+              "name": "video_url",
+              "value": "={{ $json.content?.video_url || $json.content?.url || '' }}",
+              "type": "string"
             }
           ]
+        },
+        "options": {}
+      },
+      "id": "norm-1",
+      "name": "Normalize Poll State",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1580, 340]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "rule-ok-1",
+                    "leftValue": "={{ $json.status }}",
+                    "rightValue": "^(succeeded|completed|success)$",
+                    "operator": {
+                      "type": "string",
+                      "operation": "regex"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Succeeded"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "rule-fail-1",
+                    "leftValue": "={{ $json.status }}",
+                    "rightValue": "^(failed|canceled|cancelled|error|expired)$",
+                    "operator": {
+                      "type": "string",
+                      "operation": "regex"
+                    }
+                  },
+                  {
+                    "id": "rule-max-1",
+                    "leftValue": "={{ $json.attempt }}",
+                    "rightValue": "={{ $json.max_polls }}",
+                    "operator": {
+                      "type": "number",
+                      "operation": "gte"
+                    }
+                  }
+                ],
+                "combinator": "or"
+              },
+              "renameOutput": true,
+              "outputKey": "Failed or Timed Out"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
         }
       },
-      "id": "if-1",
-      "name": "If Succeeded",
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.2,
-      "position": [1360, 300]
+      "id": "switch-1",
+      "name": "Route Task State",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [1820, 340]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "out-tid-1",
+              "name": "task_id",
+              "value": "={{ $json.task_id }}",
+              "type": "string"
+            },
+            {
+              "id": "out-gid-1",
+              "name": "generation_id",
+              "value": "={{ $json.generation_id }}",
+              "type": "string"
+            },
+            {
+              "id": "out-st-1",
+              "name": "status",
+              "value": "={{ $json.status }}",
+              "type": "string"
+            },
+            {
+              "id": "out-url-1",
+              "name": "video_url",
+              "value": "={{ $json.video_url }}",
+              "type": "string"
+            },
+            {
+              "id": "out-att-1",
+              "name": "polls_completed",
+              "value": "={{ $json.attempt }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "final-1",
+      "name": "Format Final Result",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [2100, 220]
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ 'Seedance task ' + $json.task_id + ' stopped with status \"' + ($json.status || 'unknown') + '\" after ' + $json.attempt + '/' + $json.max_polls + ' polls.' }}"
+      },
+      "id": "err-1",
+      "name": "Task Failed or Timed Out",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [2100, 460]
     }
   ],
   "connections": {
-    "Manual Trigger": { "main": [[{ "node": "Set Prompt", "type": "main", "index": 0 }]] },
-    "Set Prompt": { "main": [[{ "node": "Submit Seedance 2.5 Task", "type": "main", "index": 0 }]] },
-    "Submit Seedance 2.5 Task": { "main": [[{ "node": "Wait 10s", "type": "main", "index": 0 }]] },
-    "Wait 10s": { "main": [[{ "node": "Poll Seedance Task Status", "type": "main", "index": 0 }]] },
-    "Poll Seedance Task Status": { "main": [[{ "node": "If Succeeded", "type": "main", "index": 0 }]] },
-    "If Succeeded": { "main": [[], [{ "node": "Wait 10s", "type": "main", "index": 0 }]] }
+    "Manual Trigger": {
+      "main": [[{ "node": "Configure Video Job", "type": "main", "index": 0 }]]
+    },
+    "Configure Video Job": {
+      "main": [[{ "node": "Submit Seedance Task", "type": "main", "index": 0 }]]
+    },
+    "Submit Seedance Task": {
+      "main": [[{ "node": "Init Poll State", "type": "main", "index": 0 }]]
+    },
+    "Init Poll State": {
+      "main": [[{ "node": "Wait Before Poll", "type": "main", "index": 0 }]]
+    },
+    "Wait Before Poll": {
+      "main": [[{ "node": "Poll Seedance Status", "type": "main", "index": 0 }]]
+    },
+    "Poll Seedance Status": {
+      "main": [[{ "node": "Normalize Poll State", "type": "main", "index": 0 }]]
+    },
+    "Normalize Poll State": {
+      "main": [[{ "node": "Route Task State", "type": "main", "index": 0 }]]
+    },
+    "Route Task State": {
+      "main": [
+        [{ "node": "Format Final Result", "type": "main", "index": 0 }],
+        [{ "node": "Task Failed or Timed Out", "type": "main", "index": 0 }],
+        [{ "node": "Wait Before Poll", "type": "main", "index": 0 }]
+      ]
+    }
   },
-  "settings": { "executionOrder": "v1" }
+  "settings": {
+    "executionOrder": "v1"
+  }
 }

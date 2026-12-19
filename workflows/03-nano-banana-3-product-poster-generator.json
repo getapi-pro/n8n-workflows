@@ -2,46 +2,127 @@
   "name": "GetAPI - 03 Nano Banana 3 Product Poster Webhook",
   "nodes": [
     {
-      "parameters": { "path": "getapi-poster", "httpMethod": "POST", "responseMode": "responseNode" },
+      "parameters": {
+        "content": "## GetAPI 03: Nano Banana 3 Product Poster Webhook (Built-in Nodes)\n\n**Setup (2 minutes, works on n8n Cloud and self-hosted):**\n1. Create a **Header Auth** credential named `GetAPI Header Auth`:\n   - Name: `Authorization`\n   - Value: `Bearer sk-getapi-...` (create key at https://getapi.pro/keys)\n2. Select `GetAPI Header Auth` on `Render with Nano Banana 3`.\n3. Activate the workflow and POST JSON `{ \"prompt\": \"...\", \"imageSize\": \"2K\", \"aspectRatio\": \"3:4\" }` to the webhook URL.",
+        "height": 190,
+        "width": 840,
+        "color": 4
+      },
+      "id": "note-3",
+      "name": "Setup Instructions",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [160, 40]
+    },
+    {
+      "parameters": {
+        "path": "getapi-poster",
+        "httpMethod": "POST",
+        "responseMode": "responseNode",
+        "options": {}
+      },
       "id": "wh-3",
       "name": "Poster Webhook",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "position": [200, 300]
+      "position": [160, 340]
     },
     {
       "parameters": {
         "method": "POST",
         "url": "https://api.getapi.pro/v1beta/models/gemini-nano-banana-3:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            { "name": "x-goog-api-key", "value": "={{ $env.GETAPI_API_KEY }}" },
-            { "name": "Content-Type", "value": "application/json" }
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
           ]
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [{ text: $json.body?.prompt || 'Minimalist studio product photography on travertine slab, 2K sharp daylight' }] }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { imageSize: '2K', aspectRatio: '3:4' } } }) }}"
+        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [{ text: $json.body?.prompt || 'Minimalist studio product photography on travertine slab, 2K sharp daylight' }] }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { imageSize: $json.body?.imageSize || '2K', aspectRatio: $json.body?.aspectRatio || '3:4' } } }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          },
+          "timeout": 300000
+        }
       },
       "id": "gen-3",
       "name": "Render with Nano Banana 3",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [500, 300]
+      "position": [440, 340],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_GETAPI_HEADER_AUTH_CREDENTIAL",
+          "name": "GetAPI Header Auth"
+        }
+      }
     },
     {
-      "parameters": { "respondWith": "json", "responseBody": "={{ $json }}" },
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ext-gid-3",
+              "name": "generation_id",
+              "value": "={{ $json.headers?.['x-getapi-generation-id'] || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "ext-mime-3",
+              "name": "mime_type",
+              "value": "={{ $json.body?.candidates?.[0]?.content?.parts?.find(p => p.inlineData)?.inlineData?.mimeType || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "ext-b64-3",
+              "name": "image_base64",
+              "value": "={{ $json.body?.candidates?.[0]?.content?.parts?.find(p => p.inlineData)?.inlineData?.data || '' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "extract-3",
+      "name": "Extract Image and Metadata",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [720, 340]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      },
       "id": "resp-3",
       "name": "Return Image Response",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
-      "position": [800, 300]
+      "position": [1000, 340]
     }
   ],
   "connections": {
-    "Poster Webhook": { "main": [[{ "node": "Render with Nano Banana 3", "type": "main", "index": 0 }]] },
-    "Render with Nano Banana 3": { "main": [[{ "node": "Return Image Response", "type": "main", "index": 0 }]] }
+    "Poster Webhook": {
+      "main": [[{ "node": "Render with Nano Banana 3", "type": "main", "index": 0 }]]
+    },
+    "Render with Nano Banana 3": {
+      "main": [[{ "node": "Extract Image and Metadata", "type": "main", "index": 0 }]]
+    },
+    "Extract Image and Metadata": {
+      "main": [[{ "node": "Return Image Response", "type": "main", "index": 0 }]]
+    }
   },
-  "settings": { "executionOrder": "v1" }
+  "settings": {
+    "executionOrder": "v1"
+  }
 }

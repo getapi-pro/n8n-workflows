@@ -1,66 +1,358 @@
 {
-  "name": "GetAPI - 04 Multi-Model LLM Router & /v1/generation Cost Receipt",
+  "name": "GetAPI - 04 Multi-Model LLM Smart Router with Cost Receipt",
   "nodes": [
+    {
+      "parameters": {
+        "content": "## GetAPI 04: Multi-Model LLM Smart Router & /v1/generation Receipt\n\n**Setup (2 minutes, works on n8n Cloud and self-hosted):**\n1. Create a **Header Auth** credential named `GetAPI Header Auth`:\n   - Name: `Authorization`\n   - Value: `Bearer sk-getapi-...` (create key at https://getapi.pro/keys)\n2. Select `GetAPI Header Auth` on all 3 HTTP Request nodes.\n3. Set `task_type` to `coding` (routes to Claude Sonnet 4.6 `/v1/messages` with ephemeral prompt caching) or anything else (routes to GPT-6.3 Astra `/v1/responses`), then inspect the settled USD receipt.",
+        "height": 190,
+        "width": 880,
+        "color": 4
+      },
+      "id": "note-4",
+      "name": "Setup Instructions",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [160, 40]
+    },
     {
       "parameters": {},
       "id": "trigger-4",
       "name": "Manual Trigger",
       "type": "n8n-nodes-base.manualTrigger",
       "typeVersion": 1,
-      "position": [180, 300]
+      "position": [160, 360]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-type-4",
+              "name": "task_type",
+              "value": "coding",
+              "type": "string"
+            },
+            {
+              "id": "cfg-sys-4",
+              "name": "system_prompt",
+              "value": "You are a concise staff engineer. Respond with practical trade-offs and minimal filler.",
+              "type": "string"
+            },
+            {
+              "id": "cfg-prompt-4",
+              "name": "prompt",
+              "value": "Summarize REST vs GraphQL trade-offs in 3 crisp bullet points.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "set-4",
+      "name": "Set Task and Prompt",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [380, 360]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-coding-4",
+              "leftValue": "={{ $json.task_type }}",
+              "rightValue": "coding",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-4",
+      "name": "Route by Task Type",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [620, 360]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.getapi.pro/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'anthropic/claude-sonnet-4-6', max_tokens: 600, system: [{ type: 'text', text: $json.system_prompt, cache_control: { type: 'ephemeral' } }], messages: [{ role: 'user', content: $json.prompt }] }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          },
+          "timeout": 300000
+        }
+      },
+      "id": "claude-4",
+      "name": "Call Claude Sonnet 4.6",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [880, 260],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_GETAPI_HEADER_AUTH_CREDENTIAL",
+          "name": "GetAPI Header Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "nc-mod-4",
+              "name": "routed_model",
+              "value": "={{ $json.body?.model || 'anthropic/claude-sonnet-4-6' }}",
+              "type": "string"
+            },
+            {
+              "id": "nc-txt-4",
+              "name": "content",
+              "value": "={{ ($json.body?.content || []).filter(b => b.type === 'text').map(b => b.text).join('') }}",
+              "type": "string"
+            },
+            {
+              "id": "nc-gid-4",
+              "name": "generation_id",
+              "value": "={{ $json.headers?.['x-getapi-generation-id'] || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "nc-use-4",
+              "name": "usage",
+              "value": "={{ $json.body?.usage || {} }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "norm-claude-4",
+      "name": "Normalize Claude Output",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1120, 260]
     },
     {
       "parameters": {
         "method": "POST",
         "url": "https://api.getapi.pro/v1/responses",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.GETAPI_API_KEY }}" },
-            { "name": "Content-Type", "value": "application/json" }
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
           ]
         },
-        "options": { "response": { "response": { "fullResponse": true } } },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ model: 'openai/gpt-6.3-astra', input: 'Summarize REST vs GraphQL trade-offs in 3 crisp bullet points.', max_output_tokens: 400 }) }}"
+        "jsonBody": "={{ JSON.stringify({ model: 'openai/gpt-6.3-astra', instructions: $json.system_prompt, input: $json.prompt, max_output_tokens: 600 }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          },
+          "timeout": 300000
+        }
       },
-      "id": "llm-4",
-      "name": "Call GPT-6.3 Astra Responses",
+      "id": "gpt-4",
+      "name": "Call GPT-6.3 Astra",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [440, 300]
+      "position": [880, 480],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_GETAPI_HEADER_AUTH_CREDENTIAL",
+          "name": "GetAPI Header Auth"
+        }
+      }
     },
     {
-      "parameters": { "amount": 2, "unit": "seconds" },
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "no-mod-4",
+              "name": "routed_model",
+              "value": "={{ $json.body?.model || 'openai/gpt-6.3-astra' }}",
+              "type": "string"
+            },
+            {
+              "id": "no-txt-4",
+              "name": "content",
+              "value": "={{ $json.body?.output_text || ($json.body?.output || []).flatMap(i => i.content || []).map(p => p.text || '').join('') }}",
+              "type": "string"
+            },
+            {
+              "id": "no-gid-4",
+              "name": "generation_id",
+              "value": "={{ $json.headers?.['x-getapi-generation-id'] || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "no-use-4",
+              "name": "usage",
+              "value": "={{ $json.body?.usage || {} }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "norm-gpt-4",
+      "name": "Normalize OpenAI Output",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1120, 480]
+    },
+    {
+      "parameters": {
+        "amount": 2,
+        "unit": "seconds"
+      },
       "id": "wait-4",
       "name": "Wait 2s for Settlement",
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
-      "position": [680, 300]
+      "position": [1380, 360]
     },
     {
       "parameters": {
         "method": "GET",
-        "url": "={{ 'https://api.getapi.pro/v1/generation?id=' + ($('Call GPT-6.3 Astra Responses').item.json.headers['x-getapi-generation-id'] || '') }}",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.GETAPI_API_KEY }}" }
-          ]
+        "url": "={{ 'https://api.getapi.pro/v1/generation?id=' + encodeURIComponent($json.generation_id || '') }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 60000
         }
       },
       "id": "receipt-4",
       "name": "Fetch /v1/generation Receipt",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [920, 300]
+      "position": [1620, 360],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_GETAPI_HEADER_AUTH_CREDENTIAL",
+          "name": "GetAPI Header Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cb-mod-4",
+              "name": "routed_model",
+              "value": "={{ $('Wait 2s for Settlement').item.json.routed_model }}",
+              "type": "string"
+            },
+            {
+              "id": "cb-ans-4",
+              "name": "content",
+              "value": "={{ $('Wait 2s for Settlement').item.json.content }}",
+              "type": "string"
+            },
+            {
+              "id": "cb-gid-4",
+              "name": "generation_id",
+              "value": "={{ $('Wait 2s for Settlement').item.json.generation_id }}",
+              "type": "string"
+            },
+            {
+              "id": "cb-cost-4",
+              "name": "total_cost_usd",
+              "value": "={{ $json.data?.total_cost_usd ?? $json.total_cost_usd ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "cb-rec-4",
+              "name": "receipt",
+              "value": "={{ $json.data || $json }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "combine-4",
+      "name": "Combine Answer and Cost Receipt",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1860, 360]
     }
   ],
   "connections": {
-    "Manual Trigger": { "main": [[{ "node": "Call GPT-6.3 Astra Responses", "type": "main", "index": 0 }]] },
-    "Call GPT-6.3 Astra Responses": { "main": [[{ "node": "Wait 2s for Settlement", "type": "main", "index": 0 }]] },
-    "Wait 2s for Settlement": { "main": [[{ "node": "Fetch /v1/generation Receipt", "type": "main", "index": 0 }]] }
+    "Manual Trigger": {
+      "main": [[{ "node": "Set Task and Prompt", "type": "main", "index": 0 }]]
+    },
+    "Set Task and Prompt": {
+      "main": [[{ "node": "Route by Task Type", "type": "main", "index": 0 }]]
+    },
+    "Route by Task Type": {
+      "main": [
+        [{ "node": "Call Claude Sonnet 4.6", "type": "main", "index": 0 }],
+        [{ "node": "Call GPT-6.3 Astra", "type": "main", "index": 0 }]
+      ]
+    },
+    "Call Claude Sonnet 4.6": {
+      "main": [[{ "node": "Normalize Claude Output", "type": "main", "index": 0 }]]
+    },
+    "Call GPT-6.3 Astra": {
+      "main": [[{ "node": "Normalize OpenAI Output", "type": "main", "index": 0 }]]
+    },
+    "Normalize Claude Output": {
+      "main": [[{ "node": "Wait 2s for Settlement", "type": "main", "index": 0 }]]
+    },
+    "Normalize OpenAI Output": {
+      "main": [[{ "node": "Wait 2s for Settlement", "type": "main", "index": 0 }]]
+    },
+    "Wait 2s for Settlement": {
+      "main": [[{ "node": "Fetch /v1/generation Receipt", "type": "main", "index": 0 }]]
+    },
+    "Fetch /v1/generation Receipt": {
+      "main": [[{ "node": "Combine Answer and Cost Receipt", "type": "main", "index": 0 }]]
+    }
   },
-  "settings": { "executionOrder": "v1" }
+  "settings": {
+    "executionOrder": "v1"
+  }
 }

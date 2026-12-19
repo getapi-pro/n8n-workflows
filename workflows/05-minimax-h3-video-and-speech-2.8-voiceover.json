@@ -2,90 +2,504 @@
   "name": "GetAPI - 05 MiniMax H3 Video + Speech 2.8 HD Voiceover",
   "nodes": [
     {
+      "parameters": {
+        "content": "## GetAPI 05: MiniMax H3 Video + Speech 2.8 HD Voiceover (Built-in Nodes)\n\n**Setup (2 minutes, works on n8n Cloud and self-hosted):**\n1. Create a **Header Auth** credential named `GetAPI Header Auth`:\n   - Name: `Authorization`\n   - Value: `Bearer sk-getapi-...` (create key at https://getapi.pro/keys)\n2. Select `GetAPI Header Auth` on all 3 HTTP Request nodes.\n3. Run to submit video and voiceover in parallel. Video polling stops automatically on `succeeded`, failure, or `max_polls` (`60` x `10s`).",
+        "height": 190,
+        "width": 860,
+        "color": 4
+      },
+      "id": "note-5",
+      "name": "Setup Instructions",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [160, 40]
+    },
+    {
       "parameters": {},
       "id": "trigger-5",
       "name": "Manual Trigger",
       "type": "n8n-nodes-base.manualTrigger",
       "typeVersion": 1,
-      "position": [160, 300]
+      "position": [160, 380]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-vm-5",
+              "name": "video_model",
+              "value": "minimax/minimax-h3",
+              "type": "string"
+            },
+            {
+              "id": "cfg-vp-5",
+              "name": "video_prompt",
+              "value": "Sunlight shimmering on architectural glass atrium, subtle tracking shot",
+              "type": "string"
+            },
+            {
+              "id": "cfg-res-5",
+              "name": "resolution",
+              "value": "768P",
+              "type": "string"
+            },
+            {
+              "id": "cfg-rat-5",
+              "name": "ratio",
+              "value": "16:9",
+              "type": "string"
+            },
+            {
+              "id": "cfg-dur-5",
+              "name": "duration",
+              "value": 5,
+              "type": "number"
+            },
+            {
+              "id": "cfg-sm-5",
+              "name": "speech_model",
+              "value": "minimax/speech-2.8-hd",
+              "type": "string"
+            },
+            {
+              "id": "cfg-txt-5",
+              "name": "voiceover_text",
+              "value": "One USD balance for frontier coding and 4K AI video APIs.",
+              "type": "string"
+            },
+            {
+              "id": "cfg-vid-5",
+              "name": "voice_id",
+              "value": "male-qn-qingse",
+              "type": "string"
+            },
+            {
+              "id": "cfg-int-5",
+              "name": "poll_interval_seconds",
+              "value": 10,
+              "type": "number"
+            },
+            {
+              "id": "cfg-max-5",
+              "name": "max_polls",
+              "value": 60,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "cfg-5",
+      "name": "Configure Scene and Voiceover",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [380, 380]
     },
     {
       "parameters": {
         "method": "POST",
         "url": "https://api.getapi.pro/v2/video_generation",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.GETAPI_API_KEY }}" },
-            { "name": "Content-Type", "value": "application/json" }
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
           ]
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ model: 'minimax/minimax-h3', content: [{ type: 'text', text: 'Sunlight shimmering on architectural glass atrium, subtle tracking shot' }], resolution: '768P', ratio: '16:9', duration: 4 }) }}"
+        "jsonBody": "={{ JSON.stringify({ model: $json.video_model, content: [{ type: 'text', text: $json.video_prompt }], resolution: $json.resolution, ratio: $json.ratio, duration: $json.duration }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          },
+          "timeout": 120000
+        }
       },
       "id": "mm-vid-5",
       "name": "Submit MiniMax H3 Video",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [440, 200]
+      "position": [640, 280],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_GETAPI_HEADER_AUTH_CREDENTIAL",
+          "name": "GetAPI Header Auth"
+        }
+      }
     },
     {
       "parameters": {
-        "method": "POST",
-        "url": "https://api.getapi.pro/v1/t2a_v2",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.GETAPI_API_KEY }}" },
-            { "name": "Content-Type", "value": "application/json" }
+        "assignments": {
+          "assignments": [
+            {
+              "id": "init-tid-5",
+              "name": "task_id",
+              "value": "={{ $json.body?.task_id || $json.body?.id || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "init-gid-5",
+              "name": "generation_id",
+              "value": "={{ $json.headers?.['x-getapi-generation-id'] || $json.body?.task_id || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "init-max-5",
+              "name": "max_polls",
+              "value": "={{ $('Configure Scene and Voiceover').item.json.max_polls || 60 }}",
+              "type": "number"
+            },
+            {
+              "id": "init-int-5",
+              "name": "poll_interval_seconds",
+              "value": "={{ $('Configure Scene and Voiceover').item.json.poll_interval_seconds || 10 }}",
+              "type": "number"
+            }
           ]
         },
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ model: 'minimax/speech-2.8-hd', text: 'One USD balance for frontier coding and 4K AI video APIs.', stream: false, voice_setting: { voice_id: 'male-qn-qingse' }, audio_setting: { format: 'mp3', sample_rate: 32000 }, output_format: 'url' }) }}"
+        "options": {}
       },
-      "id": "mm-tts-5",
-      "name": "Synthesize Speech 2.8 HD",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [440, 420]
+      "id": "init-5",
+      "name": "Init Video Poll State",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [880, 280]
     },
     {
-      "parameters": { "amount": 10, "unit": "seconds" },
+      "parameters": {
+        "amount": "={{ $json.poll_interval_seconds || 10 }}",
+        "unit": "seconds"
+      },
       "id": "wait-5",
-      "name": "Wait 10s for H3 Video",
+      "name": "Wait Before Poll",
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
-      "position": [700, 200]
+      "position": [1120, 280]
     },
     {
       "parameters": {
         "method": "GET",
-        "url": "={{ 'https://api.getapi.pro/v2/query/video_generation/' + $('Submit MiniMax H3 Video').item.json.task_id }}",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            { "name": "Authorization", "value": "={{ 'Bearer ' + $env.GETAPI_API_KEY }}" }
-          ]
+        "url": "={{ 'https://api.getapi.pro/v2/query/video_generation/' + encodeURIComponent($json.task_id) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 60000
         }
       },
       "id": "poll-5",
       "name": "Poll MiniMax H3 Video",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [940, 200]
+      "position": [1360, 280],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_GETAPI_HEADER_AUTH_CREDENTIAL",
+          "name": "GetAPI Header Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "norm-tid-5",
+              "name": "task_id",
+              "value": "={{ $('Init Video Poll State').item.json.task_id }}",
+              "type": "string"
+            },
+            {
+              "id": "norm-gid-5",
+              "name": "generation_id",
+              "value": "={{ $('Init Video Poll State').item.json.generation_id }}",
+              "type": "string"
+            },
+            {
+              "id": "norm-att-5",
+              "name": "attempt",
+              "value": "={{ $runIndex + 1 }}",
+              "type": "number"
+            },
+            {
+              "id": "norm-max-5",
+              "name": "max_polls",
+              "value": "={{ $('Init Video Poll State').item.json.max_polls || 60 }}",
+              "type": "number"
+            },
+            {
+              "id": "norm-int-5",
+              "name": "poll_interval_seconds",
+              "value": "={{ $('Init Video Poll State').item.json.poll_interval_seconds || 10 }}",
+              "type": "number"
+            },
+            {
+              "id": "norm-st-5",
+              "name": "status",
+              "value": "={{ String($json.task?.status || $json.status || '').trim().toLowerCase() }}",
+              "type": "string"
+            },
+            {
+              "id": "norm-url-5",
+              "name": "video_url",
+              "value": "={{ $json.task?.content?.url || $json.task?.content?.video_url || $json.task?.video_url || '' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "norm-5",
+      "name": "Normalize Video State",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1600, 280]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "rule-ok-5",
+                    "leftValue": "={{ $json.status }}",
+                    "rightValue": "^(succeeded|completed|success)$",
+                    "operator": {
+                      "type": "string",
+                      "operation": "regex"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Succeeded"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "rule-fail-5",
+                    "leftValue": "={{ $json.status }}",
+                    "rightValue": "^(failed|canceled|cancelled|error|expired)$",
+                    "operator": {
+                      "type": "string",
+                      "operation": "regex"
+                    }
+                  },
+                  {
+                    "id": "rule-max-5",
+                    "leftValue": "={{ $json.attempt }}",
+                    "rightValue": "={{ $json.max_polls }}",
+                    "operator": {
+                      "type": "number",
+                      "operation": "gte"
+                    }
+                  }
+                ],
+                "combinator": "or"
+              },
+              "renameOutput": true,
+              "outputKey": "Failed or Timed Out"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "id": "switch-5",
+      "name": "Route Video State",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [1840, 280]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "out-tid-5",
+              "name": "task_id",
+              "value": "={{ $json.task_id }}",
+              "type": "string"
+            },
+            {
+              "id": "out-gid-5",
+              "name": "generation_id",
+              "value": "={{ $json.generation_id }}",
+              "type": "string"
+            },
+            {
+              "id": "out-st-5",
+              "name": "status",
+              "value": "={{ $json.status }}",
+              "type": "string"
+            },
+            {
+              "id": "out-url-5",
+              "name": "video_url",
+              "value": "={{ $json.video_url }}",
+              "type": "string"
+            },
+            {
+              "id": "out-att-5",
+              "name": "polls_completed",
+              "value": "={{ $json.attempt }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "final-vid-5",
+      "name": "Format Video Output",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [2120, 180]
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ 'MiniMax H3 video task ' + $json.task_id + ' stopped with status \"' + ($json.status || 'unknown') + '\" after ' + $json.attempt + '/' + $json.max_polls + ' polls.' }}"
+      },
+      "id": "err-vid-5",
+      "name": "Video Failed or Timed Out",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [2120, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.getapi.pro/v1/t2a_v2",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $json.speech_model, text: $json.voiceover_text, stream: false, voice_setting: { voice_id: $json.voice_id }, audio_setting: { format: 'mp3', sample_rate: 32000 }, output_format: 'url' }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          },
+          "timeout": 180000
+        }
+      },
+      "id": "mm-tts-5",
+      "name": "Synthesize Speech 2.8 HD",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [640, 520],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_GETAPI_HEADER_AUTH_CREDENTIAL",
+          "name": "GetAPI Header Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "sp-url-5",
+              "name": "audio_url",
+              "value": "={{ $json.body?.data?.audio || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "sp-gid-5",
+              "name": "generation_id",
+              "value": "={{ $json.headers?.['x-getapi-generation-id'] || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "sp-code-5",
+              "name": "status_code",
+              "value": "={{ $json.body?.base_resp?.status_code ?? -1 }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "final-tts-5",
+      "name": "Format Speech Output",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [900, 520]
     }
   ],
   "connections": {
     "Manual Trigger": {
-      "main": [[
-        { "node": "Submit MiniMax H3 Video", "type": "main", "index": 0 },
-        { "node": "Synthesize Speech 2.8 HD", "type": "main", "index": 0 }
-      ]]
+      "main": [[{ "node": "Configure Scene and Voiceover", "type": "main", "index": 0 }]]
     },
-    "Submit MiniMax H3 Video": { "main": [[{ "node": "Wait 10s for H3 Video", "type": "main", "index": 0 }]] },
-    "Wait 10s for H3 Video": { "main": [[{ "node": "Poll MiniMax H3 Video", "type": "main", "index": 0 }]] }
+    "Configure Scene and Voiceover": {
+      "main": [
+        [
+          { "node": "Submit MiniMax H3 Video", "type": "main", "index": 0 },
+          { "node": "Synthesize Speech 2.8 HD", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Submit MiniMax H3 Video": {
+      "main": [[{ "node": "Init Video Poll State", "type": "main", "index": 0 }]]
+    },
+    "Init Video Poll State": {
+      "main": [[{ "node": "Wait Before Poll", "type": "main", "index": 0 }]]
+    },
+    "Wait Before Poll": {
+      "main": [[{ "node": "Poll MiniMax H3 Video", "type": "main", "index": 0 }]]
+    },
+    "Poll MiniMax H3 Video": {
+      "main": [[{ "node": "Normalize Video State", "type": "main", "index": 0 }]]
+    },
+    "Normalize Video State": {
+      "main": [[{ "node": "Route Video State", "type": "main", "index": 0 }]]
+    },
+    "Route Video State": {
+      "main": [
+        [{ "node": "Format Video Output", "type": "main", "index": 0 }],
+        [{ "node": "Video Failed or Timed Out", "type": "main", "index": 0 }],
+        [{ "node": "Wait Before Poll", "type": "main", "index": 0 }]
+      ]
+    },
+    "Synthesize Speech 2.8 HD": {
+      "main": [[{ "node": "Format Speech Output", "type": "main", "index": 0 }]]
+    }
   },
-  "settings": { "executionOrder": "v1" }
+  "settings": {
+    "executionOrder": "v1"
+  }
 }

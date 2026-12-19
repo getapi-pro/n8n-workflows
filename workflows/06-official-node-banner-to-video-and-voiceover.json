@@ -1,0 +1,141 @@
+{
+  "name": "GetAPI - 06 Official Node Banner to Video & Voiceover",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## GetAPI 06: Official Node Binary Pipeline (Self-Hosted n8n)\n\n**Requires community node `n8n-nodes-getapi-pro >= 0.2.0`:**\n1. Install `n8n-nodes-getapi-pro` under **Settings / Community Nodes**.\n2. Create a **GetAPI API** credential with your key from https://getapi.pro/keys (default Base URL: `https://api.getapi.pro`).\n3. Select that credential on all 4 GetAPI nodes. Nano Banana 3 outputs binary `data` straight into Seedance 2.5 image-to-video, followed by a `/v1/generation` receipt audit and parallel MiniMax Speech 2.8 voiceover.",
+        "height": 190,
+        "width": 880,
+        "color": 5
+      },
+      "id": "note-6",
+      "name": "Setup Instructions",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [160, 40]
+    },
+    {
+      "parameters": {},
+      "id": "trigger-6",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [160, 360]
+    },
+    {
+      "parameters": {
+        "resource": "image",
+        "operation": "generateNanoBanana",
+        "nanoBananaModel": "google/nano-banana-3",
+        "imagePrompt": "Architectural studio photograph of matte stoneware coffee carafe on travertine slab, warm morning side light, 2K sharp editorial composition",
+        "imageSize": "2K",
+        "aspectRatio": "16:9",
+        "imageOptions": {
+          "binaryPropertyName": "data"
+        }
+      },
+      "id": "img-6",
+      "name": "Generate Banner (Nano Banana 3)",
+      "type": "n8n-nodes-getapi-pro.getApi",
+      "typeVersion": 1,
+      "position": [420, 360],
+      "credentials": {
+        "getApi": {
+          "id": "REPLACE_WITH_GETAPI_API_CREDENTIAL",
+          "name": "GetAPI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "video",
+        "operation": "generateSeedance",
+        "seedanceModel": "bytedance/seedance-2.5",
+        "videoPrompt": "Slow cinematic dolly push-in across sunlit travertine slab, subtle steam rising",
+        "seedanceResolution": "1080p",
+        "duration": 5,
+        "videoOptions": {
+          "firstFrameBinaryProperty": "data",
+          "waitForCompletion": true,
+          "pollIntervalSeconds": 10,
+          "timeoutSeconds": 600,
+          "downloadBinary": true,
+          "binaryPropertyName": "data"
+        }
+      },
+      "id": "vid-6",
+      "name": "Animate Banner (Seedance 2.5 I2V)",
+      "type": "n8n-nodes-getapi-pro.getApi",
+      "typeVersion": 1,
+      "position": [720, 260],
+      "credentials": {
+        "getApi": {
+          "id": "REPLACE_WITH_GETAPI_API_CREDENTIAL",
+          "name": "GetAPI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "generation",
+        "operation": "getReceipt",
+        "generationId": "={{ $json.generationId }}"
+      },
+      "id": "receipt-6",
+      "name": "Audit Video Cost Receipt",
+      "type": "n8n-nodes-getapi-pro.getApi",
+      "typeVersion": 1,
+      "position": [1020, 260],
+      "credentials": {
+        "getApi": {
+          "id": "REPLACE_WITH_GETAPI_API_CREDENTIAL",
+          "name": "GetAPI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "audio",
+        "operation": "textToSpeech",
+        "ttsModel": "minimax/speech-2.8-hd",
+        "ttsText": "Crafted for morning clarity. Experience calm precision in every pour.",
+        "ttsOptions": {
+          "format": "mp3",
+          "voice": "male-qn-qingse",
+          "downloadBinary": true,
+          "binaryPropertyName": "data"
+        }
+      },
+      "id": "tts-6",
+      "name": "Generate Voiceover (MiniMax Speech 2.8)",
+      "type": "n8n-nodes-getapi-pro.getApi",
+      "typeVersion": 1,
+      "position": [720, 480],
+      "credentials": {
+        "getApi": {
+          "id": "REPLACE_WITH_GETAPI_API_CREDENTIAL",
+          "name": "GetAPI API"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [[{ "node": "Generate Banner (Nano Banana 3)", "type": "main", "index": 0 }]]
+    },
+    "Generate Banner (Nano Banana 3)": {
+      "main": [
+        [
+          { "node": "Animate Banner (Seedance 2.5 I2V)", "type": "main", "index": 0 },
+          { "node": "Generate Voiceover (MiniMax Speech 2.8)", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Animate Banner (Seedance 2.5 I2V)": {
+      "main": [[{ "node": "Audit Video Cost Receipt", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
