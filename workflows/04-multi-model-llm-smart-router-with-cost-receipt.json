@@ -3,16 +3,67 @@
   "nodes": [
     {
       "parameters": {
-        "content": "## GetAPI 04: Multi-Model LLM Smart Router & /v1/generation Receipt\n\n**Setup (2 minutes, works on n8n Cloud and self-hosted):**\n1. Create a **Header Auth** credential named `GetAPI Header Auth`:\n   - Name: `Authorization`\n   - Value: `Bearer sk-getapi-...` (create key at https://getapi.pro/keys)\n2. Select `GetAPI Header Auth` on all 3 HTTP Request nodes.\n3. Set `task_type` to `coding` (routes to Claude Sonnet 4.6 `/v1/messages` with ephemeral prompt caching) or anything else (routes to GPT-6.3 Astra `/v1/responses`), then inspect the settled USD receipt.",
-        "height": 190,
-        "width": 880,
-        "color": 4
+        "content": "## Multi-Model LLM Smart Router with Cost Receipt\n\n### How it works\nThis workflow routes prompts between Anthropic Claude Sonnet 4.6 (`/v1/messages` with ephemeral prompt caching) and OpenAI GPT-6.3 Astra (`/v1/responses`) through GetAPI, normalizes both responses into a single schema, waits briefly for billing settlement, and fetches the deterministic USD receipt from `GET /v1/generation?id=<id>`.\n\n### Setup\n1. Create a **Header Auth** credential named `GetAPI Header Auth` (never hardcode keys in HTTP nodes):\n   - Name: `Authorization`\n   - Value: `Bearer sk-getapi-...` (create a key at https://getapi.pro/keys)\n2. Select `GetAPI Header Auth` on all 3 HTTP Request nodes (`Call Claude Sonnet 4.6`, `Call GPT-6.3 Astra`, and `Fetch /v1/generation Receipt`).\n3. Click **Test workflow** and inspect `total_cost_usd` and token/cache metrics in the final node.\n\n### Customization\n- Change `task_type` in **Set Task and Prompt** to anything other than `coding` to route down Branch 2B (GPT-6.3 Astra).\n- Swap the `model` string inside either LLM HTTP node to any GetAPI catalog model.\n- Replace **Manual Trigger** with a Webhook, Schedule, or Chat Trigger for production automation.\n\nDocs: https://getapi.pro/docs/quickstart",
+        "height": 680,
+        "width": 460
       },
-      "id": "note-4",
-      "name": "Setup Instructions",
+      "id": "sticky-overview",
+      "name": "Sticky Note - Overview & Setup",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [160, 40]
+      "position": [-380, 60]
+    },
+    {
+      "parameters": {
+        "content": "## 1. Input & Task Routing\n\n1. **Manual Trigger** starts a single test run.\n2. **Set Task and Prompt** defines `task_type`, `system_prompt`, and `prompt`.\n3. **Route by Task Type** checks whether `task_type` equals `coding` (case-insensitive):\n   - **True** sends the prompt to Branch 2A (Claude Sonnet 4.6).\n   - **False** sends the prompt to Branch 2B (GPT-6.3 Astra).",
+        "height": 680,
+        "width": 680,
+        "color": 7
+      },
+      "id": "sticky-stage-1",
+      "name": "Sticky Note - 1. Input & Routing",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [120, 60]
+    },
+    {
+      "parameters": {
+        "content": "## 2A. Coding Branch (Claude Sonnet 4.6)\nCalls native Anthropic `POST /v1/messages` with `cache_control: { \"type\": \"ephemeral\" }` on the system block to preserve Prompt Caching, then normalizes `routed_model`, `content`, `usage`, and `x-getapi-generation-id`.",
+        "height": 320,
+        "width": 540,
+        "color": 6
+      },
+      "id": "sticky-stage-2a",
+      "name": "Sticky Note - 2A. Claude Branch",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [840, 60]
+    },
+    {
+      "parameters": {
+        "content": "## 2B. General Branch (GPT-6.3 Astra)\nCalls native OpenAI `POST /v1/responses` (`instructions` + `input`), then outputs the exact same normalized schema (`routed_model`, `content`, `usage`, `generation_id`) so both branches merge cleanly.",
+        "height": 320,
+        "width": 540,
+        "color": 5
+      },
+      "id": "sticky-stage-2b",
+      "name": "Sticky Note - 2B. GPT Branch",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [840, 420]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Billing Settlement & USD Cost Receipt\n\n1. **Wait 2s for Settlement** gives the gateway time to finalize token and cache accounting.\n2. **Fetch /v1/generation Receipt** requests `GET /v1/generation?id=<generation_id>` for exact settled billing data.\n3. **Combine Answer and Cost Receipt** merges the model response with `total_cost_usd` and the full receipt object.\n\n**Tip:** Keep `fullResponse: true` enabled on both LLM HTTP nodes and read `x-getapi-generation-id` in lowercase to prevent `404` receipt lookups.",
+        "height": 680,
+        "width": 740,
+        "color": 4
+      },
+      "id": "sticky-stage-3",
+      "name": "Sticky Note - 3. Settlement & Cost Receipt",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1420, 60]
     },
     {
       "parameters": {},
@@ -20,7 +71,7 @@
       "name": "Manual Trigger",
       "type": "n8n-nodes-base.manualTrigger",
       "typeVersion": 1,
-      "position": [160, 360]
+      "position": [180, 400]
     },
     {
       "parameters": {
@@ -52,7 +103,7 @@
       "name": "Set Task and Prompt",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
-      "position": [380, 360]
+      "position": [400, 400]
     },
     {
       "parameters": {
@@ -82,7 +133,7 @@
       "name": "Route by Task Type",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
-      "position": [620, 360]
+      "position": [620, 400]
     },
     {
       "parameters": {
@@ -119,7 +170,7 @@
       "name": "Call Claude Sonnet 4.6",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [880, 260],
+      "position": [900, 240],
       "credentials": {
         "httpHeaderAuth": {
           "id": "REPLACE_WITH_GETAPI_HEADER_AUTH_CREDENTIAL",
@@ -163,7 +214,7 @@
       "name": "Normalize Claude Output",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
-      "position": [1120, 260]
+      "position": [1180, 240]
     },
     {
       "parameters": {
@@ -196,7 +247,7 @@
       "name": "Call GPT-6.3 Astra",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [880, 480],
+      "position": [900, 600],
       "credentials": {
         "httpHeaderAuth": {
           "id": "REPLACE_WITH_GETAPI_HEADER_AUTH_CREDENTIAL",
@@ -240,7 +291,7 @@
       "name": "Normalize OpenAI Output",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
-      "position": [1120, 480]
+      "position": [1180, 600]
     },
     {
       "parameters": {
@@ -251,7 +302,7 @@
       "name": "Wait 2s for Settlement",
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
-      "position": [1380, 360]
+      "position": [1480, 400]
     },
     {
       "parameters": {
@@ -267,7 +318,7 @@
       "name": "Fetch /v1/generation Receipt",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [1620, 360],
+      "position": [1720, 400],
       "credentials": {
         "httpHeaderAuth": {
           "id": "REPLACE_WITH_GETAPI_HEADER_AUTH_CREDENTIAL",
@@ -317,7 +368,7 @@
       "name": "Combine Answer and Cost Receipt",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
-      "position": [1860, 360]
+      "position": [1960, 400]
     }
   ],
   "connections": {
