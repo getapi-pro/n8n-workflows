@@ -1,127 +1,133 @@
 {
-  "name": "GetAPI - 04 Multi-Model LLM Smart Router with Cost Receipt",
+  "name": "GetAPI - 04 Production Multi-Vendor LLM Router with Auto-Failover & FinOps Cost Audit",
   "nodes": [
     {
       "parameters": {
-        "content": "## Multi-Model LLM Smart Router with Cost Receipt\n\n### How it works\nThis workflow routes prompts between Anthropic Claude Sonnet 4.6 (`/v1/messages` with ephemeral prompt caching) and OpenAI GPT-6.3 Astra (`/v1/responses`) through GetAPI, normalizes both responses into a single schema, waits briefly for billing settlement, and fetches the deterministic USD receipt from `GET /v1/generation?id=<id>`.\n\n### Setup\n1. Create a **Header Auth** credential named `GetAPI Header Auth` (never hardcode keys in HTTP nodes):\n   - Name: `Authorization`\n   - Value: `Bearer sk-getapi-...` (create a key at https://getapi.pro/keys)\n2. Select `GetAPI Header Auth` on all 3 HTTP Request nodes (`Call Claude Sonnet 4.6`, `Call GPT-6.3 Astra`, and `Fetch /v1/generation Receipt`).\n3. Click **Test workflow** and inspect `total_cost_usd` and token/cache metrics in the final node.\n\n### Customization\n- Change `task_type` in **Set Task and Prompt** to anything other than `coding` to route down Branch 2B (GPT-6.3 Astra).\n- Swap the `model` string inside either LLM HTTP node to any GetAPI catalog model.\n- Replace **Manual Trigger** with a Webhook, Schedule, or Chat Trigger for production automation.\n\nDocs: https://getapi.pro/docs/quickstart",
-        "height": 680,
-        "width": 460
+        "content": "## Production Multi-Vendor LLM Router with Auto-Failover & FinOps Audit\n\n### What this workflow builds\nA production Webhook API gateway built 100% with **native n8n nodes** (zero community plugins, zero environment-variable expressions — ready for both **n8n Cloud** and self-hosted instances):\n\n1. **Request Intake & Classification**: Validates JSON input, clamps token/budget guards, and routes prompts across 3 tiers (`coding`, `reasoning`, `fast`).\n2. **3-Vendor Inference + Cross-Provider Failover**: Calls native **Claude Sonnet 4.6** (`/v1/messages` with ephemeral prompt caching), **GPT-6.3 Astra** (`/v1/responses`), or **DeepSeek V4.1 Flash** (`/v1/chat/completions`), automatically failing over to an alternate provider if the primary branch errors.\n3. **Deterministic Billing Audit**: Waits for settlement, fetches `GET /v1/generation?id=<id>`, computes exact USD cost, cache hit ratio, latency, and budget breach flags.\n4. **API Response, Ledger & Alerting**: Returns a unified JSON payload via Webhook, appends a FinOps row to **Google Sheets**, and fires a **Slack** alert on failover or budget breach.\n\n### Quick Setup\n1. Create a **Header Auth** credential named `GetAPI Header Auth` (Name: `Authorization`, Value: `Bearer sk-getapi-...` from https://getapi.pro/keys) and select it on all **5 HTTP Request** nodes.\n2. Bind your **Google Sheets OAuth2** credential + target Spreadsheet ID on `Append FinOps Ledger (Google Sheets)`.\n3. Bind your **Slack API** credential + ops channel on `Send Slack FinOps Alert` (optional: disable node if not using Slack).\n4. Test with `POST <webhook-url>`:\n```json\n{\n  \"prompt\": \"Compare cursor pagination vs offset pagination in Postgres.\",\n  \"task_type\": \"coding\",\n  \"budget_limit_usd\": 0.02\n}\n```\n\nDocs: https://getapi.pro/docs/n8n",
+        "height": 1120,
+        "width": 470
       },
       "id": "sticky-overview",
       "name": "Sticky Note - Overview & Setup",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [-380, 60]
+      "position": [
+        -360,
+        20
+      ]
     },
     {
       "parameters": {
-        "content": "## 1. Input & Task Routing\n\n1. **Manual Trigger** starts a single test run.\n2. **Set Task and Prompt** defines `task_type`, `system_prompt`, and `prompt`.\n3. **Route by Task Type** checks whether `task_type` equals `coding` (case-insensitive):\n   - **True** sends the prompt to Branch 2A (Claude Sonnet 4.6).\n   - **False** sends the prompt to Branch 2B (GPT-6.3 Astra).",
-        "height": 680,
-        "width": 680,
+        "content": "## 1. Intake, Validation & 3-Tier Workload Routing\n\nAccepts `POST /ai-smart-router`, validates `prompt`, estimates input tokens, clamps `max_tokens` (64-4096) and `budget_limit_usd` (default `$0.02`), and classifies requests into:\n- **coding**: Claude Sonnet 4.6 (native `/v1/messages` + ephemeral prompt caching)\n- **reasoning**: GPT-6.3 Astra (native `/v1/responses`)\n- **fast**: DeepSeek V4.1 Flash (`/v1/chat/completions`)\n\nInvalid requests exit immediately with HTTP `400` and a structured JSON error.",
+        "height": 900,
+        "width": 960,
         "color": 7
       },
       "id": "sticky-stage-1",
-      "name": "Sticky Note - 1. Input & Routing",
+      "name": "Sticky Note - 1. Intake & Routing",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [120, 60]
+      "position": [
+        140,
+        20
+      ]
     },
     {
       "parameters": {
-        "content": "## 2A. Coding Branch (Claude Sonnet 4.6)\nCalls native Anthropic `POST /v1/messages` with `cache_control: { \"type\": \"ephemeral\" }` on the system block to preserve Prompt Caching, then normalizes `routed_model`, `content`, `usage`, and `x-getapi-generation-id`.",
-        "height": 320,
-        "width": 540,
+        "content": "## 2. Multi-Vendor Inference & Cross-Provider Auto-Failover\n\nEach primary HTTP node runs with `retryOnFail: true` (`maxTries: 2`, `1500ms` backoff), `fullResponse: true`, and `onError: continueErrorOutput`. On persistent primary failure, all 3 branches route into **Prepare Failover Payload**, switch to an alternate vendor model over `/v1/chat/completions`, and tag `fallback_used: true` so both your caller and Slack alerts know a failover occurred.\n\n**Tip:** Always read `x-getapi-generation-id` in lowercase from response headers to prevent `404` receipt lookups.",
+        "height": 1120,
+        "width": 1110,
         "color": 6
       },
-      "id": "sticky-stage-2a",
-      "name": "Sticky Note - 2A. Claude Branch",
+      "id": "sticky-stage-2",
+      "name": "Sticky Note - 2. Inference & Failover",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [840, 60]
+      "position": [
+        1130,
+        20
+      ]
     },
     {
       "parameters": {
-        "content": "## 2B. General Branch (GPT-6.3 Astra)\nCalls native OpenAI `POST /v1/responses` (`instructions` + `input`), then outputs the exact same normalized schema (`routed_model`, `content`, `usage`, `generation_id`) so both branches merge cleanly.",
-        "height": 320,
-        "width": 540,
-        "color": 5
-      },
-      "id": "sticky-stage-2b",
-      "name": "Sticky Note - 2B. GPT Branch",
-      "type": "n8n-nodes-base.stickyNote",
-      "typeVersion": 1,
-      "position": [840, 420]
-    },
-    {
-      "parameters": {
-        "content": "## 3. Billing Settlement & USD Cost Receipt\n\n1. **Wait 2s for Settlement** gives the gateway time to finalize token and cache accounting.\n2. **Fetch /v1/generation Receipt** requests `GET /v1/generation?id=<generation_id>` for exact settled billing data.\n3. **Combine Answer and Cost Receipt** merges the model response with `total_cost_usd` and the full receipt object.\n\n**Tip:** Keep `fullResponse: true` enabled on both LLM HTTP nodes and read `x-getapi-generation-id` in lowercase to prevent `404` receipt lookups.",
+        "content": "## 3. Deterministic Billing Settlement & FinOps Audit\n\nAll 4 normalized branches converge here:\n1. **Wait 2s** allows gateway billing accounting to settle.\n2. **Fetch /v1/generation Cost Receipt** retrieves exact settled USD billing (gracefully continues on receipt error so caller responses are never dropped).\n3. **Compute FinOps Metrics & Budget Gate** calculates `cache_hit_ratio_pct`, `total_latency_ms`, `over_budget`, `alert_needed`, and `alert_reason`.",
         "height": 680,
-        "width": 740,
+        "width": 730,
         "color": 4
       },
       "id": "sticky-stage-3",
-      "name": "Sticky Note - 3. Settlement & Cost Receipt",
+      "name": "Sticky Note - 3. Settlement & FinOps",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [1420, 60]
-    },
-    {
-      "parameters": {},
-      "id": "trigger-4",
-      "name": "Manual Trigger",
-      "type": "n8n-nodes-base.manualTrigger",
-      "typeVersion": 1,
-      "position": [180, 400]
+      "position": [
+        2270,
+        20
+      ]
     },
     {
       "parameters": {
-        "assignments": {
-          "assignments": [
-            {
-              "id": "cfg-type-4",
-              "name": "task_type",
-              "value": "coding",
-              "type": "string"
-            },
-            {
-              "id": "cfg-sys-4",
-              "name": "system_prompt",
-              "value": "You are a concise staff engineer. Respond with practical trade-offs and minimal filler.",
-              "type": "string"
-            },
-            {
-              "id": "cfg-prompt-4",
-              "name": "prompt",
-              "value": "Summarize REST vs GraphQL trade-offs in 3 crisp bullet points.",
-              "type": "string"
-            }
-          ]
-        },
+        "content": "## 4. API Response, Ledger & Ops Alerting\n\nFans out cleanly to 3 production sinks:\n- **Respond 200 JSON** returns answer + model + USD receipt to the caller.\n- **Google Sheets** appends one audit row per execution (replace placeholder `documentId` & `sheetName`).\n- **IF + Slack** fires an alert only when `fallback_used`, `over_budget`, or `receipt_missing` triggers.",
+        "height": 880,
+        "width": 580,
+        "color": 5
+      },
+      "id": "sticky-stage-4",
+      "name": "Sticky Note - 4. Response, Ledger & Alerts",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        3030,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ai-smart-router",
+        "responseMode": "responseNode",
         "options": {}
       },
-      "id": "set-4",
-      "name": "Set Task and Prompt",
-      "type": "n8n-nodes-base.set",
-      "typeVersion": 3.4,
-      "position": [400, 400]
+      "id": "webhook-intake",
+      "name": "Webhook Intake",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        200,
+        460
+      ],
+      "webhookId": "getapi-smart-router-v2"
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json;\nconst body = raw.body && typeof raw.body === 'object' ? raw.body : raw;\n\nconst prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';\nconst systemPrompt = typeof body.system_prompt === 'string' && body.system_prompt.trim()\n  ? body.system_prompt.trim()\n  : 'You are a concise principal engineer. Give direct, actionable answers.';\nconst callerId = typeof body.caller_id === 'string' && body.caller_id.trim()\n  ? body.caller_id.trim()\n  : 'anonymous';\n\nconst requestedTier = typeof body.task_type === 'string' ? body.task_type.trim().toLowerCase() : '';\nconst maxTokensRaw = Number(body.max_tokens);\nconst maxTokens = Number.isFinite(maxTokensRaw)\n  ? Math.min(4096, Math.max(64, Math.floor(maxTokensRaw)))\n  : 800;\n\nconst budgetRaw = Number(body.budget_limit_usd);\nconst budgetLimitUsd = Number.isFinite(budgetRaw) && budgetRaw > 0\n  ? Number(budgetRaw.toFixed(6))\n  : 0.02;\n\nif (!prompt) {\n  return [{\n    json: {\n      valid: false,\n      error_message: 'Missing required non-empty string field: prompt',\n      caller_id: callerId,\n      request_received_at: new Date().toISOString()\n    }\n  }];\n}\n\nconst estimatedInputTokens = Math.max(1, Math.ceil((prompt.length + systemPrompt.length) / 4));\nconst lower = prompt.toLowerCase();\n\nlet tier = 'fast';\nif (['coding', 'code', 'debug', 'refactor'].includes(requestedTier)) {\n  tier = 'coding';\n} else if (['reasoning', 'analysis', 'architecture', 'planning'].includes(requestedTier)) {\n  tier = 'reasoning';\n} else if (['fast', 'chat', 'summary', 'classify'].includes(requestedTier)) {\n  tier = 'fast';\n} else if (/```|\\b(sql|regex|typescript|python|golang|docker|kubernetes|refactor|stack trace|bug)\\b/.test(lower)) {\n  tier = 'coding';\n} else if (estimatedInputTokens >= 400 || /\\b(trade-?off|architecture|compare|benchmark|design doc|root cause)\\b/.test(lower)) {\n  tier = 'reasoning';\n}\n\nreturn [{\n  json: {\n    valid: true,\n    request_id: body.request_id || ('req_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8)),\n    caller_id: callerId,\n    workload_tier: tier,\n    system_prompt: systemPrompt,\n    prompt,\n    max_tokens: maxTokens,\n    budget_limit_usd: budgetLimitUsd,\n    estimated_input_tokens: estimatedInputTokens,\n    request_received_at: new Date().toISOString(),\n    request_started_ms: Date.now()\n  }\n}];"
+      },
+      "id": "validate-classify",
+      "name": "Validate & Classify Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        460
+      ]
     },
     {
       "parameters": {
         "conditions": {
           "options": {
-            "caseSensitive": false,
+            "caseSensitive": true,
             "leftValue": "",
             "typeValidation": "strict",
             "version": 2
           },
           "conditions": [
             {
-              "id": "cond-coding-4",
-              "leftValue": "={{ $json.task_type }}",
-              "rightValue": "coding",
+              "id": "cond-valid-req",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
               "operator": {
-                "type": "string",
-                "operation": "equals"
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
               }
             }
           ],
@@ -129,11 +135,122 @@
         },
         "options": {}
       },
-      "id": "if-4",
-      "name": "Route by Task Type",
+      "id": "if-valid",
+      "name": "Is Request Valid?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
-      "position": [620, 400]
+      "position": [
+        680,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ ({ error: 'invalid_request', message: $json.error_message, caller_id: $json.caller_id, timestamp: $json.request_received_at }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "resp-400",
+      "name": "Respond 400 Invalid Payload",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        920,
+        720
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "rule-coding",
+                    "leftValue": "={{ $json.workload_tier }}",
+                    "rightValue": "coding",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "coding"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "rule-reasoning",
+                    "leftValue": "={{ $json.workload_tier }}",
+                    "rightValue": "reasoning",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "reasoning"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "rule-fast",
+                    "leftValue": "={{ $json.workload_tier }}",
+                    "rightValue": "fast",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "fast"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "id": "switch-tier",
+      "name": "Route by Workload Tier",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        920,
+        460
+      ]
     },
     {
       "parameters": {
@@ -156,21 +273,28 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ model: 'anthropic/claude-sonnet-4-6', max_tokens: 600, system: [{ type: 'text', text: $json.system_prompt, cache_control: { type: 'ephemeral' } }], messages: [{ role: 'user', content: $json.prompt }] }) }}",
+        "jsonBody": "={{ JSON.stringify({ model: 'anthropic/claude-sonnet-4-6', max_tokens: $json.max_tokens, system: [{ type: 'text', text: $json.system_prompt, cache_control: { type: 'ephemeral' } }], messages: [{ role: 'user', content: $json.prompt }] }) }}",
         "options": {
           "response": {
             "response": {
               "fullResponse": true
             }
           },
-          "timeout": 300000
+          "timeout": 180000
         }
       },
-      "id": "claude-4",
+      "id": "http-claude",
       "name": "Call Claude Sonnet 4.6",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [900, 240],
+      "position": [
+        1220,
+        260
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1500,
+      "onError": "continueErrorOutput",
       "credentials": {
         "httpHeaderAuth": {
           "id": "REPLACE_WITH_GETAPI_HEADER_AUTH_CREDENTIAL",
@@ -183,38 +307,83 @@
         "assignments": {
           "assignments": [
             {
-              "id": "nc-mod-4",
-              "name": "routed_model",
-              "value": "={{ $json.body?.model || 'anthropic/claude-sonnet-4-6' }}",
+              "id": "nc-req",
+              "name": "request_id",
+              "value": "={{ $('Validate & Classify Request').item.json.request_id }}",
               "type": "string"
             },
             {
-              "id": "nc-txt-4",
+              "id": "nc-caller",
+              "name": "caller_id",
+              "value": "={{ $('Validate & Classify Request').item.json.caller_id }}",
+              "type": "string"
+            },
+            {
+              "id": "nc-tier",
+              "name": "workload_tier",
+              "value": "={{ $('Validate & Classify Request').item.json.workload_tier }}",
+              "type": "string"
+            },
+            {
+              "id": "nc-mod",
+              "name": "routed_model",
+              "value": "={{ $json.headers?.['x-getapi-model'] || $json.body?.model || 'anthropic/claude-sonnet-4-6' }}",
+              "type": "string"
+            },
+            {
+              "id": "nc-txt",
               "name": "content",
               "value": "={{ ($json.body?.content || []).filter(b => b.type === 'text').map(b => b.text).join('') }}",
               "type": "string"
             },
             {
-              "id": "nc-gid-4",
+              "id": "nc-gid",
               "name": "generation_id",
               "value": "={{ $json.headers?.['x-getapi-generation-id'] || '' }}",
               "type": "string"
             },
             {
-              "id": "nc-use-4",
+              "id": "nc-use",
               "name": "usage",
               "value": "={{ $json.body?.usage || {} }}",
               "type": "object"
+            },
+            {
+              "id": "nc-fb",
+              "name": "fallback_used",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "nc-err",
+              "name": "primary_error",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "nc-budget",
+              "name": "budget_limit_usd",
+              "value": "={{ $('Validate & Classify Request').item.json.budget_limit_usd }}",
+              "type": "number"
+            },
+            {
+              "id": "nc-start",
+              "name": "request_started_ms",
+              "value": "={{ $('Validate & Classify Request').item.json.request_started_ms }}",
+              "type": "number"
             }
           ]
         },
         "options": {}
       },
-      "id": "norm-claude-4",
+      "id": "norm-claude",
       "name": "Normalize Claude Output",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
-      "position": [1180, 240]
+      "position": [
+        1520,
+        260
+      ]
     },
     {
       "parameters": {
@@ -233,21 +402,28 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ model: 'openai/gpt-6.3-astra', instructions: $json.system_prompt, input: $json.prompt, max_output_tokens: 600 }) }}",
+        "jsonBody": "={{ JSON.stringify({ model: 'openai/gpt-6.3-astra', instructions: $json.system_prompt, input: $json.prompt, max_output_tokens: $json.max_tokens }) }}",
         "options": {
           "response": {
             "response": {
               "fullResponse": true
             }
           },
-          "timeout": 300000
+          "timeout": 180000
         }
       },
-      "id": "gpt-4",
+      "id": "http-gpt",
       "name": "Call GPT-6.3 Astra",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [900, 600],
+      "position": [
+        1220,
+        480
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1500,
+      "onError": "continueErrorOutput",
       "credentials": {
         "httpHeaderAuth": {
           "id": "REPLACE_WITH_GETAPI_HEADER_AUTH_CREDENTIAL",
@@ -260,49 +436,367 @@
         "assignments": {
           "assignments": [
             {
-              "id": "no-mod-4",
-              "name": "routed_model",
-              "value": "={{ $json.body?.model || 'openai/gpt-6.3-astra' }}",
+              "id": "ng-req",
+              "name": "request_id",
+              "value": "={{ $('Validate & Classify Request').item.json.request_id }}",
               "type": "string"
             },
             {
-              "id": "no-txt-4",
+              "id": "ng-caller",
+              "name": "caller_id",
+              "value": "={{ $('Validate & Classify Request').item.json.caller_id }}",
+              "type": "string"
+            },
+            {
+              "id": "ng-tier",
+              "name": "workload_tier",
+              "value": "={{ $('Validate & Classify Request').item.json.workload_tier }}",
+              "type": "string"
+            },
+            {
+              "id": "ng-mod",
+              "name": "routed_model",
+              "value": "={{ $json.headers?.['x-getapi-model'] || $json.body?.model || 'openai/gpt-6.3-astra' }}",
+              "type": "string"
+            },
+            {
+              "id": "ng-txt",
               "name": "content",
               "value": "={{ $json.body?.output_text || ($json.body?.output || []).flatMap(i => i.content || []).map(p => p.text || '').join('') }}",
               "type": "string"
             },
             {
-              "id": "no-gid-4",
+              "id": "ng-gid",
               "name": "generation_id",
               "value": "={{ $json.headers?.['x-getapi-generation-id'] || '' }}",
               "type": "string"
             },
             {
-              "id": "no-use-4",
+              "id": "ng-use",
               "name": "usage",
               "value": "={{ $json.body?.usage || {} }}",
               "type": "object"
+            },
+            {
+              "id": "ng-fb",
+              "name": "fallback_used",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "ng-err",
+              "name": "primary_error",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "ng-budget",
+              "name": "budget_limit_usd",
+              "value": "={{ $('Validate & Classify Request').item.json.budget_limit_usd }}",
+              "type": "number"
+            },
+            {
+              "id": "ng-start",
+              "name": "request_started_ms",
+              "value": "={{ $('Validate & Classify Request').item.json.request_started_ms }}",
+              "type": "number"
             }
           ]
         },
         "options": {}
       },
-      "id": "norm-gpt-4",
-      "name": "Normalize OpenAI Output",
+      "id": "norm-gpt",
+      "name": "Normalize GPT Output",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
-      "position": [1180, 600]
+      "position": [
+        1520,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.getapi.pro/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'deepseek/deepseek-v4.1-flash-1214', max_tokens: $json.max_tokens, messages: [{ role: 'system', content: $json.system_prompt }, { role: 'user', content: $json.prompt }] }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          },
+          "timeout": 180000
+        }
+      },
+      "id": "http-deepseek",
+      "name": "Call DeepSeek V4.1 Flash",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1220,
+        700
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1500,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_GETAPI_HEADER_AUTH_CREDENTIAL",
+          "name": "GetAPI Header Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "nd-req",
+              "name": "request_id",
+              "value": "={{ $('Validate & Classify Request').item.json.request_id }}",
+              "type": "string"
+            },
+            {
+              "id": "nd-caller",
+              "name": "caller_id",
+              "value": "={{ $('Validate & Classify Request').item.json.caller_id }}",
+              "type": "string"
+            },
+            {
+              "id": "nd-tier",
+              "name": "workload_tier",
+              "value": "={{ $('Validate & Classify Request').item.json.workload_tier }}",
+              "type": "string"
+            },
+            {
+              "id": "nd-mod",
+              "name": "routed_model",
+              "value": "={{ $json.headers?.['x-getapi-model'] || $json.body?.model || 'deepseek/deepseek-v4.1-flash-1214' }}",
+              "type": "string"
+            },
+            {
+              "id": "nd-txt",
+              "name": "content",
+              "value": "={{ $json.body?.choices?.[0]?.message?.content || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "nd-gid",
+              "name": "generation_id",
+              "value": "={{ $json.headers?.['x-getapi-generation-id'] || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "nd-use",
+              "name": "usage",
+              "value": "={{ $json.body?.usage || {} }}",
+              "type": "object"
+            },
+            {
+              "id": "nd-fb",
+              "name": "fallback_used",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "nd-err",
+              "name": "primary_error",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "nd-budget",
+              "name": "budget_limit_usd",
+              "value": "={{ $('Validate & Classify Request').item.json.budget_limit_usd }}",
+              "type": "number"
+            },
+            {
+              "id": "nd-start",
+              "name": "request_started_ms",
+              "value": "={{ $('Validate & Classify Request').item.json.request_started_ms }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "norm-deepseek",
+      "name": "Normalize DeepSeek Output",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1520,
+        700
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const errItem = $input.first().json || {};\nconst ctx = $('Validate & Classify Request').first().json;\nconst tier = ctx.workload_tier || 'fast';\nconst fallbackModel = tier === 'reasoning'\n  ? 'deepseek/deepseek-v4-pro-0813'\n  : 'openai/gpt-6.3-astra';\nconst primaryErr = String(\n  errItem.error?.message || errItem.message || errItem.description || 'Primary upstream call failed'\n).slice(0, 280);\n\nreturn [{\n  json: {\n    request_id: ctx.request_id,\n    caller_id: ctx.caller_id,\n    workload_tier: tier,\n    system_prompt: ctx.system_prompt,\n    prompt: ctx.prompt,\n    max_tokens: ctx.max_tokens,\n    budget_limit_usd: ctx.budget_limit_usd,\n    request_started_ms: ctx.request_started_ms,\n    fallback_model: fallbackModel,\n    primary_error: primaryErr\n  }\n}];"
+      },
+      "id": "prep-failover",
+      "name": "Prepare Failover Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1520,
+        960
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.getapi.pro/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $json.fallback_model, max_tokens: $json.max_tokens, messages: [{ role: 'system', content: $json.system_prompt }, { role: 'user', content: $json.prompt }] }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          },
+          "timeout": 180000
+        }
+      },
+      "id": "http-fallback",
+      "name": "Call Fallback Model",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1780,
+        960
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1500,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_GETAPI_HEADER_AUTH_CREDENTIAL",
+          "name": "GetAPI Header Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "nf-req",
+              "name": "request_id",
+              "value": "={{ $('Prepare Failover Payload').item.json.request_id }}",
+              "type": "string"
+            },
+            {
+              "id": "nf-caller",
+              "name": "caller_id",
+              "value": "={{ $('Prepare Failover Payload').item.json.caller_id }}",
+              "type": "string"
+            },
+            {
+              "id": "nf-tier",
+              "name": "workload_tier",
+              "value": "={{ $('Prepare Failover Payload').item.json.workload_tier }}",
+              "type": "string"
+            },
+            {
+              "id": "nf-mod",
+              "name": "routed_model",
+              "value": "={{ $json.headers?.['x-getapi-model'] || $json.body?.model || $('Prepare Failover Payload').item.json.fallback_model }}",
+              "type": "string"
+            },
+            {
+              "id": "nf-txt",
+              "name": "content",
+              "value": "={{ $json.body?.choices?.[0]?.message?.content || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "nf-gid",
+              "name": "generation_id",
+              "value": "={{ $json.headers?.['x-getapi-generation-id'] || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "nf-use",
+              "name": "usage",
+              "value": "={{ $json.body?.usage || {} }}",
+              "type": "object"
+            },
+            {
+              "id": "nf-fb",
+              "name": "fallback_used",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "nf-err",
+              "name": "primary_error",
+              "value": "={{ $('Prepare Failover Payload').item.json.primary_error }}",
+              "type": "string"
+            },
+            {
+              "id": "nf-budget",
+              "name": "budget_limit_usd",
+              "value": "={{ $('Prepare Failover Payload').item.json.budget_limit_usd }}",
+              "type": "number"
+            },
+            {
+              "id": "nf-start",
+              "name": "request_started_ms",
+              "value": "={{ $('Prepare Failover Payload').item.json.request_started_ms }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "norm-fallback",
+      "name": "Normalize Fallback Output",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2040,
+        960
+      ]
     },
     {
       "parameters": {
         "amount": 2,
         "unit": "seconds"
       },
-      "id": "wait-4",
-      "name": "Wait 2s for Settlement",
+      "id": "wait-settle",
+      "name": "Wait 2s for Billing Settlement",
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
-      "position": [1480, 400]
+      "position": [
+        2340,
+        480
+      ]
     },
     {
       "parameters": {
@@ -311,14 +805,18 @@
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {
-          "timeout": 60000
+          "timeout": 30000
         }
       },
-      "id": "receipt-4",
-      "name": "Fetch /v1/generation Receipt",
+      "id": "http-receipt",
+      "name": "Fetch /v1/generation Cost Receipt",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [1720, 400],
+      "position": [
+        2580,
+        480
+      ],
+      "onError": "continueRegularOutput",
       "credentials": {
         "httpHeaderAuth": {
           "id": "REPLACE_WITH_GETAPI_HEADER_AUTH_CREDENTIAL",
@@ -328,79 +826,397 @@
     },
     {
       "parameters": {
-        "assignments": {
-          "assignments": [
-            {
-              "id": "cb-mod-4",
-              "name": "routed_model",
-              "value": "={{ $('Wait 2s for Settlement').item.json.routed_model }}",
-              "type": "string"
-            },
-            {
-              "id": "cb-ans-4",
-              "name": "content",
-              "value": "={{ $('Wait 2s for Settlement').item.json.content }}",
-              "type": "string"
-            },
-            {
-              "id": "cb-gid-4",
-              "name": "generation_id",
-              "value": "={{ $('Wait 2s for Settlement').item.json.generation_id }}",
-              "type": "string"
-            },
-            {
-              "id": "cb-cost-4",
-              "name": "total_cost_usd",
-              "value": "={{ $json.data?.total_cost_usd ?? $json.total_cost_usd ?? '' }}",
-              "type": "string"
-            },
-            {
-              "id": "cb-rec-4",
-              "name": "receipt",
-              "value": "={{ $json.data || $json }}",
-              "type": "object"
-            }
-          ]
+        "jsCode": "const resp = $input.first().json || {};\nconst base = $('Wait 2s for Billing Settlement').first().json;\nconst receipt = resp.data && typeof resp.data === 'object' ? resp.data : (resp.total_cost_usd !== undefined ? resp : null);\n\nconst rawCost = receipt ? (receipt.total_cost_usd ?? receipt.cost_usd ?? '') : '';\nconst parsedCost = rawCost !== '' && rawCost !== null ? Number(rawCost) : null;\nconst totalCostUsd = Number.isFinite(parsedCost) ? Number(parsedCost.toFixed(6)) : null;\n\nconst u = base.usage || {};\nconst promptTokens = Number(receipt?.tokens_prompt ?? u.input_tokens ?? u.prompt_tokens ?? 0);\nconst completionTokens = Number(receipt?.tokens_completion ?? u.output_tokens ?? u.completion_tokens ?? 0);\nconst cachedTokens = Number(\n  receipt?.cached_tokens ??\n  u.cache_read_input_tokens ??\n  u.prompt_tokens_details?.cached_tokens ??\n  u.input_tokens_details?.cached_tokens ??\n  0\n);\nconst denom = promptTokens + Number(u.cache_creation_input_tokens ?? 0);\nconst cacheHitRatioPct = denom > 0 ? Number(((cachedTokens / denom) * 100).toFixed(1)) : 0;\n\nconst budgetLimitUsd = Number(base.budget_limit_usd ?? 0.02);\nconst overBudget = totalCostUsd !== null && totalCostUsd > budgetLimitUsd;\nconst receiptMissing = !base.generation_id || totalCostUsd === null;\nconst fallbackUsed = Boolean(base.fallback_used);\n\nconst reasons = [];\nif (fallbackUsed) reasons.push('failover_triggered');\nif (overBudget) reasons.push('budget_exceeded');\nif (receiptMissing) reasons.push('receipt_pending_or_missing');\n\nconst latencyMs = base.request_started_ms ? Math.max(0, Date.now() - Number(base.request_started_ms)) : 0;\n\nreturn [{\n  json: {\n    timestamp: new Date().toISOString(),\n    request_id: base.request_id,\n    caller_id: base.caller_id,\n    workload_tier: base.workload_tier,\n    routed_model: base.routed_model,\n    fallback_used: fallbackUsed,\n    primary_error: base.primary_error || '',\n    generation_id: base.generation_id || '',\n    content: base.content || '',\n    prompt_tokens: promptTokens,\n    cached_tokens: cachedTokens,\n    completion_tokens: completionTokens,\n    cache_hit_ratio_pct: cacheHitRatioPct,\n    total_cost_usd: totalCostUsd,\n    budget_limit_usd: budgetLimitUsd,\n    over_budget: overBudget,\n    receipt_missing: receiptMissing,\n    alert_needed: reasons.length > 0,\n    alert_reason: reasons.join(', '),\n    total_latency_ms: latencyMs\n  }\n}];"
+      },
+      "id": "compute-finops",
+      "name": "Compute FinOps Metrics & Budget Gate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2820,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ ({ request_id: $json.request_id, workload_tier: $json.workload_tier, routed_model: $json.routed_model, fallback_used: $json.fallback_used, content: $json.content, billing: { generation_id: $json.generation_id, total_cost_usd: $json.total_cost_usd, budget_limit_usd: $json.budget_limit_usd, over_budget: $json.over_budget, prompt_tokens: $json.prompt_tokens, cached_tokens: $json.cached_tokens, completion_tokens: $json.completion_tokens, cache_hit_ratio_pct: $json.cache_hit_ratio_pct }, total_latency_ms: $json.total_latency_ms }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "resp-200",
+      "name": "Respond 200 JSON with Receipt",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        3100,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "FinOps_Ledger",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $json.timestamp }}",
+            "request_id": "={{ $json.request_id }}",
+            "caller_id": "={{ $json.caller_id }}",
+            "workload_tier": "={{ $json.workload_tier }}",
+            "routed_model": "={{ $json.routed_model }}",
+            "fallback_used": "={{ $json.fallback_used }}",
+            "generation_id": "={{ $json.generation_id }}",
+            "prompt_tokens": "={{ $json.prompt_tokens }}",
+            "cached_tokens": "={{ $json.cached_tokens }}",
+            "completion_tokens": "={{ $json.completion_tokens }}",
+            "cache_hit_ratio_pct": "={{ $json.cache_hit_ratio_pct }}",
+            "total_cost_usd": "={{ $json.total_cost_usd }}",
+            "over_budget": "={{ $json.over_budget }}",
+            "alert_reason": "={{ $json.alert_reason }}",
+            "total_latency_ms": "={{ $json.total_latency_ms }}"
+          },
+          "matchingColumns": [],
+          "schema": []
         },
         "options": {}
       },
-      "id": "combine-4",
-      "name": "Combine Answer and Cost Receipt",
-      "type": "n8n-nodes-base.set",
-      "typeVersion": 3.4,
-      "position": [1960, 400]
+      "id": "sheets-ledger",
+      "name": "Append FinOps Ledger (Google Sheets)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        3100,
+        480
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL",
+          "name": "Google Sheets Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-alert-needed",
+              "leftValue": "={{ $json.alert_needed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-alert",
+      "name": "Needs FinOps or Failover Alert?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3100,
+        700
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "post",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_SLACK_CHANNEL_ID",
+          "mode": "id"
+        },
+        "text": "={{ '[AI Router Alert] ' + $json.alert_reason + '\\nRequest: ' + $json.request_id + ' | Caller: ' + $json.caller_id + '\\nTier: ' + $json.workload_tier + ' | Model: ' + $json.routed_model + ' | Fallback: ' + $json.fallback_used + '\\nCost: $' + ($json.total_cost_usd ?? 'pending') + ' (Budget: $' + $json.budget_limit_usd + ') | Cache hit: ' + $json.cache_hit_ratio_pct + '%\\nLatency: ' + $json.total_latency_ms + 'ms' + ($json.primary_error ? '\\nPrimary error: ' + $json.primary_error : '') }}",
+        "otherOptions": {}
+      },
+      "id": "slack-alert",
+      "name": "Send Slack FinOps Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        3360,
+        700
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "slackApi": {
+          "id": "REPLACE_WITH_SLACK_CREDENTIAL",
+          "name": "Slack Account"
+        }
+      }
     }
   ],
   "connections": {
-    "Manual Trigger": {
-      "main": [[{ "node": "Set Task and Prompt", "type": "main", "index": 0 }]]
-    },
-    "Set Task and Prompt": {
-      "main": [[{ "node": "Route by Task Type", "type": "main", "index": 0 }]]
-    },
-    "Route by Task Type": {
+    "Webhook Intake": {
       "main": [
-        [{ "node": "Call Claude Sonnet 4.6", "type": "main", "index": 0 }],
-        [{ "node": "Call GPT-6.3 Astra", "type": "main", "index": 0 }]
+        [
+          {
+            "node": "Validate & Classify Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate & Classify Request": {
+      "main": [
+        [
+          {
+            "node": "Is Request Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Request Valid?": {
+      "main": [
+        [
+          {
+            "node": "Route by Workload Tier",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 400 Invalid Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by Workload Tier": {
+      "main": [
+        [
+          {
+            "node": "Call Claude Sonnet 4.6",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Call GPT-6.3 Astra",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Call DeepSeek V4.1 Flash",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Call DeepSeek V4.1 Flash",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     },
     "Call Claude Sonnet 4.6": {
-      "main": [[{ "node": "Normalize Claude Output", "type": "main", "index": 0 }]]
+      "main": [
+        [
+          {
+            "node": "Normalize Claude Output",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Failover Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     },
     "Call GPT-6.3 Astra": {
-      "main": [[{ "node": "Normalize OpenAI Output", "type": "main", "index": 0 }]]
+      "main": [
+        [
+          {
+            "node": "Normalize GPT Output",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Failover Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call DeepSeek V4.1 Flash": {
+      "main": [
+        [
+          {
+            "node": "Normalize DeepSeek Output",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Failover Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Failover Payload": {
+      "main": [
+        [
+          {
+            "node": "Call Fallback Model",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Fallback Model": {
+      "main": [
+        [
+          {
+            "node": "Normalize Fallback Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     },
     "Normalize Claude Output": {
-      "main": [[{ "node": "Wait 2s for Settlement", "type": "main", "index": 0 }]]
+      "main": [
+        [
+          {
+            "node": "Wait 2s for Billing Settlement",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     },
-    "Normalize OpenAI Output": {
-      "main": [[{ "node": "Wait 2s for Settlement", "type": "main", "index": 0 }]]
+    "Normalize GPT Output": {
+      "main": [
+        [
+          {
+            "node": "Wait 2s for Billing Settlement",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     },
-    "Wait 2s for Settlement": {
-      "main": [[{ "node": "Fetch /v1/generation Receipt", "type": "main", "index": 0 }]]
+    "Normalize DeepSeek Output": {
+      "main": [
+        [
+          {
+            "node": "Wait 2s for Billing Settlement",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     },
-    "Fetch /v1/generation Receipt": {
-      "main": [[{ "node": "Combine Answer and Cost Receipt", "type": "main", "index": 0 }]]
+    "Normalize Fallback Output": {
+      "main": [
+        [
+          {
+            "node": "Wait 2s for Billing Settlement",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 2s for Billing Settlement": {
+      "main": [
+        [
+          {
+            "node": "Fetch /v1/generation Cost Receipt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch /v1/generation Cost Receipt": {
+      "main": [
+        [
+          {
+            "node": "Compute FinOps Metrics & Budget Gate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute FinOps Metrics & Budget Gate": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 JSON with Receipt",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Append FinOps Ledger (Google Sheets)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Needs FinOps or Failover Alert?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs FinOps or Failover Alert?": {
+      "main": [
+        [
+          {
+            "node": "Send Slack FinOps Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "settings": {
