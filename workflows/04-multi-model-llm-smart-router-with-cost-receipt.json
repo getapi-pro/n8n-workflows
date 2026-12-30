@@ -3,24 +3,25 @@
   "nodes": [
     {
       "parameters": {
-        "content": "## Production Multi-Vendor LLM Router with Auto-Failover & FinOps Audit\n\n### What this workflow builds\nA production Webhook API gateway built 100% with **native n8n nodes** (zero community plugins, zero environment-variable expressions — ready for both **n8n Cloud** and self-hosted instances):\n\n1. **Request Intake & Classification**: Validates JSON input, clamps token/budget guards, and routes prompts across 3 tiers (`coding`, `reasoning`, `fast`).\n2. **3-Vendor Inference + Cross-Provider Failover**: Calls native **Claude Sonnet 4.6** (`/v1/messages` with ephemeral prompt caching), **GPT-6.3 Astra** (`/v1/responses`), or **DeepSeek V4.1 Flash** (`/v1/chat/completions`), automatically failing over to an alternate provider if the primary branch errors.\n3. **Deterministic Billing Audit**: Waits for settlement, fetches `GET /v1/generation?id=<id>`, computes exact USD cost, cache hit ratio, latency, and budget breach flags.\n4. **API Response, Ledger & Alerting**: Returns a unified JSON payload via Webhook, appends a FinOps row to **Google Sheets**, and fires a **Slack** alert on failover or budget breach.\n\n### Quick Setup\n1. Create a **Header Auth** credential named `GetAPI Header Auth` (Name: `Authorization`, Value: `Bearer sk-getapi-...` from https://getapi.pro/keys) and select it on all **5 HTTP Request** nodes.\n2. Bind your **Google Sheets OAuth2** credential + target Spreadsheet ID on `Append FinOps Ledger (Google Sheets)`.\n3. Bind your **Slack API** credential + ops channel on `Send Slack FinOps Alert` (optional: disable node if not using Slack).\n4. Test with `POST <webhook-url>`:\n```json\n{\n  \"prompt\": \"Compare cursor pagination vs offset pagination in Postgres.\",\n  \"task_type\": \"coding\",\n  \"budget_limit_usd\": 0.02\n}\n```\n\nDocs: https://getapi.pro/docs/n8n",
-        "height": 1120,
-        "width": 470
+        "content": "## Route LLM Prompts with GetAPI Cost Receipts\n\n### How it works\nThis production webhook gateway routes incoming prompts across three AI vendors using native n8n nodes (compatible with n8n Cloud and self-hosted setups):\n1. **Intake & Routing**: Validates the JSON payload, clamps token and budget guardrails, and routes each request to `coding` (Claude Sonnet 4.6), `reasoning` (GPT-6.3 Astra), or `fast` (DeepSeek V4.1 Flash).\n2. **Inference & Auto-Failover**: Calls each model over its native GetAPI endpoint and automatically falls back to an alternate vendor if the primary call fails.\n3. **Cost Receipt & Audit**: Waits for settlement, queries `GET /v1/generation?id=<id>`, computes cache hit ratio and latency, returns the unified JSON response (inspect real USD spend under `billing.total_cost_usd` and `billing.cache_hit_ratio_pct`), logs a FinOps row to Google Sheets, and triggers Slack alerts on failover or budget breach.\n\n### Setup\n1. Create an API key at https://getapi.pro/keys and review live USD model rates at https://getapi.pro/pricing.\n2. Add a **Header Auth** credential named `GetAPI Header Auth` (`Name`: `Authorization`, `Value`: `Bearer sk-getapi-...`) and select it on all 5 HTTP Request nodes.\n3. Connect your **Google Sheets** credential and replace `REPLACE_WITH_GOOGLE_SHEET_ID` (`FinOps_Ledger` tab).\n4. Connect **Slack** and replace `REPLACE_WITH_SLACK_CHANNEL_ID` (or disable the Slack node).\n5. Send a test `POST` to `/ai-smart-router` with `prompt`, optional `task_type` (`coding`, `reasoning`, `fast`), and optional `budget_limit_usd`.\n\n### Customization\nAdjust keyword routing rules in **Validate & Classify Request**, swap model IDs on the HTTP nodes, or set `budget_limit_usd` per caller to tune alert thresholds. Docs: https://getapi.pro/docs/n8n",
+        "height": 880,
+        "width": 460,
+        "color": 1
       },
       "id": "sticky-overview",
       "name": "Sticky Note - Overview & Setup",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        -360,
-        20
+        -460,
+        40
       ]
     },
     {
       "parameters": {
-        "content": "## 1. Intake, Validation & 3-Tier Workload Routing\n\nAccepts `POST /ai-smart-router`, validates `prompt`, estimates input tokens, clamps `max_tokens` (64-4096) and `budget_limit_usd` (default `$0.02`), and classifies requests into:\n- **coding**: Claude Sonnet 4.6 (native `/v1/messages` + ephemeral prompt caching)\n- **reasoning**: GPT-6.3 Astra (native `/v1/responses`)\n- **fast**: DeepSeek V4.1 Flash (`/v1/chat/completions`)\n\nInvalid requests exit immediately with HTTP `400` and a structured JSON error.",
-        "height": 900,
-        "width": 960,
+        "content": "## 1. Intake, Validation & Tier Routing\nValidates incoming webhook payloads, enforces safe token and budget bounds, and classifies prompts into `coding`, `reasoning`, or `fast` tiers.\nInvalid requests exit immediately with HTTP 400 so malformed inputs never incur API spend.",
+        "height": 880,
+        "width": 1020,
         "color": 7
       },
       "id": "sticky-stage-1",
@@ -28,56 +29,88 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        140,
-        20
+        60,
+        40
       ]
     },
     {
       "parameters": {
-        "content": "## 2. Multi-Vendor Inference & Cross-Provider Auto-Failover\n\nEach primary HTTP node runs with `retryOnFail: true` (`maxTries: 2`, `1500ms` backoff), `fullResponse: true`, and `onError: continueErrorOutput`. On persistent primary failure, all 3 branches route into **Prepare Failover Payload**, switch to an alternate vendor model over `/v1/chat/completions`, and tag `fallback_used: true` so both your caller and Slack alerts know a failover occurred.\n\n**Tip:** Always read `x-getapi-generation-id` in lowercase from response headers to prevent `404` receipt lookups.",
-        "height": 1120,
-        "width": 1110,
-        "color": 6
+        "content": "## 2. Primary Multi-Vendor Inference\nCalls each vendor's native GetAPI endpoint with retries enabled and maps every response into one unified schema.\nReads lowercase `x-getapi-generation-id` headers so downstream billing lookups work consistently across all providers.",
+        "height": 880,
+        "width": 720,
+        "color": 7
       },
       "id": "sticky-stage-2",
-      "name": "Sticky Note - 2. Inference & Failover",
+      "name": "Sticky Note - 2. Primary Inference",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        1130,
-        20
+        1140,
+        40
       ]
     },
     {
       "parameters": {
-        "content": "## 3. Deterministic Billing Settlement & FinOps Audit\n\nAll 4 normalized branches converge here:\n1. **Wait 2s** allows gateway billing accounting to settle.\n2. **Fetch /v1/generation Cost Receipt** retrieves exact settled USD billing (gracefully continues on receipt error so caller responses are never dropped).\n3. **Compute FinOps Metrics & Budget Gate** calculates `cache_hit_ratio_pct`, `total_latency_ms`, `over_budget`, `alert_needed`, and `alert_reason`.",
-        "height": 680,
-        "width": 730,
-        "color": 4
+        "content": "## 3. Cross-Provider Auto-Failover\nCaptures persistent errors from any primary inference branch and reroutes the prompt to an alternate vendor over `/v1/chat/completions`.\nTags `fallback_used: true` so responses and alerts record every recovery event.",
+        "height": 360,
+        "width": 960,
+        "color": 7
+      },
+      "id": "sticky-stage-failover",
+      "name": "Sticky Note - 3. Cross-Provider Failover",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1140,
+        980
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 4. Billing Settlement & FinOps Audit\nAllows gateway accounting to settle, retrieves the exact USD cost receipt via `GET /v1/generation`, and computes cache hit ratio and latency.\nFlags failover, budget overruns, or pending receipts without dropping caller responses.",
+        "height": 880,
+        "width": 840,
+        "color": 7
       },
       "id": "sticky-stage-3",
-      "name": "Sticky Note - 3. Settlement & FinOps",
+      "name": "Sticky Note - 4. Billing Settlement & Audit",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        2270,
-        20
+        2160,
+        40
       ]
     },
     {
       "parameters": {
-        "content": "## 4. API Response, Ledger & Ops Alerting\n\nFans out cleanly to 3 production sinks:\n- **Respond 200 JSON** returns answer + model + USD receipt to the caller.\n- **Google Sheets** appends one audit row per execution (replace placeholder `documentId` & `sheetName`).\n- **IF + Slack** fires an alert only when `fallback_used`, `over_budget`, or `receipt_missing` triggers.",
+        "content": "## 5. Response, Ledger & Alert Gate\nReturns the model output and structured `billing` receipt to the caller, appends one audit row to Google Sheets, and evaluates alert rules.\nInspect `billing.total_cost_usd` in the JSON output for per-call spend.",
         "height": 880,
-        "width": 580,
-        "color": 5
+        "width": 400,
+        "color": 7
       },
       "id": "sticky-stage-4",
-      "name": "Sticky Note - 4. Response, Ledger & Alerts",
+      "name": "Sticky Note - 5. Response & Ledger",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        3030,
-        20
+        3060,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Configure Slack Before Live Use\nReplace `REPLACE_WITH_SLACK_CHANNEL_ID` and connect your Slack credential before activating live alerts.\nIf your team does not use Slack, simply disable this node.",
+        "height": 420,
+        "width": 340,
+        "color": 3
+      },
+      "id": "sticky-warning-slack",
+      "name": "Sticky Note - Critical Slack Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        3520,
+        500
       ]
     },
     {
@@ -92,8 +125,8 @@
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
       "position": [
-        200,
-        460
+        140,
+        420
       ],
       "webhookId": "getapi-smart-router-v2"
     },
@@ -106,8 +139,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        440,
-        460
+        380,
+        420
       ]
     },
     {
@@ -140,8 +173,8 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        680,
-        460
+        620,
+        420
       ]
     },
     {
@@ -157,8 +190,8 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        920,
-        720
+        880,
+        700
       ]
     },
     {
@@ -248,8 +281,8 @@
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.2,
       "position": [
-        920,
-        460
+        880,
+        420
       ]
     },
     {
@@ -288,8 +321,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1220,
-        260
+        1240,
+        280
       ],
       "retryOnFail": true,
       "maxTries": 2,
@@ -381,8 +414,8 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        1520,
-        260
+        1580,
+        280
       ]
     },
     {
@@ -417,8 +450,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1220,
-        480
+        1240,
+        500
       ],
       "retryOnFail": true,
       "maxTries": 2,
@@ -510,8 +543,8 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        1520,
-        480
+        1580,
+        500
       ]
     },
     {
@@ -546,8 +579,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1220,
-        700
+        1240,
+        720
       ],
       "retryOnFail": true,
       "maxTries": 2,
@@ -639,8 +672,8 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        1520,
-        700
+        1580,
+        720
       ]
     },
     {
@@ -652,8 +685,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1520,
-        960
+        1240,
+        1150
       ]
     },
     {
@@ -688,8 +721,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1780,
-        960
+        1540,
+        1150
       ],
       "retryOnFail": true,
       "maxTries": 2,
@@ -780,8 +813,8 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        2040,
-        960
+        1840,
+        1150
       ]
     },
     {
@@ -794,8 +827,8 @@
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
       "position": [
-        2340,
-        480
+        2260,
+        500
       ]
     },
     {
@@ -813,8 +846,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        2580,
-        480
+        2520,
+        500
       ],
       "onError": "continueRegularOutput",
       "credentials": {
@@ -833,8 +866,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2820,
-        480
+        2780,
+        500
       ]
     },
     {
@@ -850,8 +883,8 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        3100,
-        260
+        3200,
+        280
       ]
     },
     {
@@ -896,8 +929,8 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
-        3100,
-        480
+        3200,
+        500
       ],
       "onError": "continueRegularOutput",
       "credentials": {
@@ -937,8 +970,8 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        3100,
-        700
+        3200,
+        720
       ]
     },
     {
@@ -959,8 +992,8 @@
       "type": "n8n-nodes-base.slack",
       "typeVersion": 2.2,
       "position": [
-        3360,
-        700
+        3640,
+        720
       ],
       "onError": "continueRegularOutput",
       "credentials": {
