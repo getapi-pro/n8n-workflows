@@ -84,6 +84,8 @@ Pricing and model availability are maintained dynamically at [getapi.pro/pricing
 - [Live USD Pricing](https://getapi.pro/pricing)
 - [Seedance vs Kling vs Wan Comparison](https://getapi.pro/compare/seedance-vs-kling-vs-wan)
 - [Changelog](./CHANGELOG.md)
+- [X (`@getapi_pro`)](https://x.com/getapi_pro)
+- [Telegram (`@getapipro`)](https://t.me/getapipro)
 
 ## License
 

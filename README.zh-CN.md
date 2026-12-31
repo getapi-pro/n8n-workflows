@@ -84,6 +84,8 @@
 - [美元实时定价](https://getapi.pro/pricing)
 - [Seedance vs Kling vs Wan 成本对比](https://getapi.pro/compare/seedance-vs-kling-vs-wan)
 - [更新日志](./CHANGELOG.md)
+- [X（`@getapi_pro`）](https://x.com/getapi_pro)
+- [Telegram（`@getapipro`）](https://t.me/getapipro)
 
 ## 许可协议
 
