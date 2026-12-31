@@ -1,0 +1,2527 @@
+{
+  "id": "getapiFlagship07",
+  "name": "Turn a product photo into a hero poster, 4K video and cost ledger with Nano Banana 3 and Seedance",
+  "nodes": [
+    {
+      "id": "fd149150-2c66-5629-8d86-91037b5563f8",
+      "name": "Sticky Note - Overview & Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -600,
+        0
+      ],
+      "parameters": {
+        "content": "## Product Photo to Hero Poster, 4K Video & Cost Ledger\n\n### How it works\nTurn one product photo into a reviewed social poster, an optional 4K video ad, and a verified USD cost ledger using only native n8n nodes (compatible with n8n Cloud and self-hosted setups):\n1. **Visual QA & live budgeting**: Validates the uploaded photo, checks for faces or blur with GPT-6.3 Astra, pulls live USD tariffs from GetAPI's public catalog (zero hardcoded prices), and checks today's spend in an n8n Data Table.\n2. **Self-healing creative loop**: Drafts three distinct campaign concepts, checks claims, pacing, and historical duplicates automatically (up to two repair rounds), then waits for your approval and package choice before spending on media.\n3. **Safe generation & FinOps audit**: Generates a Nano Banana 3 hero poster, uses it as the first frame for Seedance 2.6 or 2.6 Flash with retry disabled to prevent duplicate charges, runs bounded status polling, downloads the MP4, and reconciles exact settled USD via `/v1/generation`.\n\n### Setup\n1. Create an API key at https://getapi.pro/keys and review live rates at https://getapi.pro/pricing.\n2. Create one **Header Auth** credential named `GetAPI Header Auth` (`Name`: `Authorization`, `Value`: `Bearer sk-getapi-...`) and select it on the six authenticated HTTP Request nodes.\n3. Open **Campaign Settings** to adjust models, duration, daily budget cap, or restricted claims.\n4. Click **Execute workflow**, upload a clear product-only photo, approve a concept, and keep the form tab open until assets and the cost ledger render.\n\n### Customization\nThe `GetAPI_Campaign_Studio` Data Table is created automatically on first run. Swap models in **Campaign Settings**, or attach Google Drive, S3, or Slack after **Update Settled Ledger Row** to archive finished media beyond the 24-hour default link window. Docs: https://getapi.pro/docs/n8n",
+        "width": 520,
+        "height": 1080
+      }
+    },
+    {
+      "id": "71ab2496-5173-5598-a377-520cda0a1c28",
+      "name": "Sticky Note - 1. Intake & Visual QA",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        0
+      ],
+      "parameters": {
+        "content": "## 1. Product intake & visual QA\nCollects a product photo and brief through a built-in form, validates format and size, and asks GPT-6.3 Astra to catch faces, blur, or unclear subjects before any media spend happens.",
+        "width": 1580,
+        "height": 500,
+        "color": 7
+      }
+    },
+    {
+      "id": "efb1814d-dd37-5478-9e49-d31703635cf8",
+      "name": "Product Brief Form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.3,
+      "position": [
+        0,
+        180
+      ],
+      "parameters": {
+        "formTitle": "Create a product poster, 4K video & cost ledger",
+        "formDescription": "Upload one clear product-only photo. You will see three reviewed concepts with live USD estimates before any image or video generation runs.",
+        "formFields": {
+          "values": [
+            {
+              "fieldType": "file",
+              "fieldLabel": "Product photo",
+              "multipleFiles": false,
+              "requiredField": true,
+              "acceptFileTypes": ".jpg, .jpeg, .png, .webp"
+            },
+            {
+              "fieldLabel": "Product name",
+              "placeholder": "Cedar Travel Mug 350",
+              "requiredField": true
+            },
+            {
+              "fieldType": "textarea",
+              "fieldLabel": "Key selling points",
+              "placeholder": "Insulated brushed steel mug that keeps coffee warm for 8 hours, leakproof flip lid",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Target audience",
+              "placeholder": "Daily commuters and outdoor travelers",
+              "requiredField": true
+            },
+            {
+              "fieldType": "dropdown",
+              "fieldLabel": "Aspect ratio",
+              "requiredField": true,
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "9:16"
+                  },
+                  {
+                    "option": "16:9"
+                  },
+                  {
+                    "option": "1:1"
+                  },
+                  {
+                    "option": "4:3"
+                  },
+                  {
+                    "option": "3:4"
+                  }
+                ]
+              }
+            },
+            {
+              "fieldType": "dropdown",
+              "fieldLabel": "Campaign tone",
+              "requiredField": true,
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Clean Studio"
+                  },
+                  {
+                    "option": "Lifestyle Daylight"
+                  },
+                  {
+                    "option": "Luxury Editorial"
+                  },
+                  {
+                    "option": "Bold Social Ad"
+                  }
+                ]
+              }
+            },
+            {
+              "fieldLabel": "Daily budget override (USD, optional)",
+              "placeholder": "Leave blank to use Campaign Settings",
+              "requiredField": false
+            }
+          ]
+        },
+        "options": {}
+      },
+      "webhookId": "313069ea-13ce-5acb-8988-60c1e4e9c9e3"
+    },
+    {
+      "id": "8ed0314a-ca6e-50a4-b677-68270fd69018",
+      "name": "Encode & Validate Photo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        200,
+        180
+      ],
+      "parameters": {
+        "jsCode": "// Validates the uploaded product photo MIME and byte size, then encodes it as a data URI.\nconst form = $('Product Brief Form').first().json;\nconst item = $input.first();\nconst binaryMap = item.binary || {};\nconst binaryKeys = Object.keys(binaryMap);\n\nconst stop = (title, message) => [{\n  json: {\n    file_valid: false,\n    stop_title: title,\n    stop_message: message\n  }\n}];\n\nif (binaryKeys.length === 0) {\n  return stop('Product photo missing', 'Upload a clear JPG, PNG, or WebP product photo and run the form again. No API spend occurred.');\n}\n\nconst fieldKey = binaryKeys.includes('Product photo') ? 'Product photo' : binaryKeys[0];\nconst meta = binaryMap[fieldKey] || {};\nconst allowedMimes = ['image/jpeg', 'image/png', 'image/webp'];\nconst extMimeMap = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };\nconst ext = String(meta.fileExtension || '').toLowerCase().replace(/^\\./, '');\nconst mimeType = allowedMimes.includes(String(meta.mimeType || '').toLowerCase())\n  ? String(meta.mimeType).toLowerCase()\n  : (extMimeMap[ext] || '');\n\nif (!mimeType) {\n  return stop('Unsupported image format', 'Please upload a JPG, PNG, or WebP image file. No API spend occurred.');\n}\n\nconst buffer = await this.helpers.getBinaryDataBuffer(0, fieldKey);\nconst maxBytes = 10 * 1024 * 1024;\nif (!buffer || buffer.length === 0) {\n  return stop('Empty image file', 'The uploaded image appears to be empty. Please choose another file. No API spend occurred.');\n}\nif (buffer.length > maxBytes) {\n  return stop('Image exceeds 10 MB limit', 'Compress or resize the product photo below 10 MB and submit again. No API spend occurred.');\n}\n\nconst productName = String(form['Product name'] || '').trim();\nconst sellingPoints = String(form['Key selling points'] || '').trim();\nconst audience = String(form['Target audience'] || '').trim();\nconst aspectRatio = String(form['Aspect ratio'] || '9:16').trim();\nconst campaignTone = String(form['Campaign tone'] || 'Clean Studio').trim();\nconst budgetRaw = String(form['Daily budget override (USD, optional)'] || '').trim();\n\nconst base64 = buffer.toString('base64');\nreturn [{\n  json: {\n    file_valid: true,\n    product_name: productName,\n    selling_points: sellingPoints,\n    audience,\n    aspect_ratio: aspectRatio,\n    campaign_tone: campaignTone,\n    budget_override_raw: budgetRaw,\n    photo_mime_type: mimeType,\n    photo_bytes: buffer.length,\n    photo_base64: base64,\n    photo_data_uri: `data:${mimeType};base64,${base64}`\n  }\n}];"
+      }
+    },
+    {
+      "id": "2c23e407-8102-5285-bcc1-21a87a14a99f",
+      "name": "File Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        400,
+        180
+      ],
+      "parameters": {
+        "options": {},
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "fea3628b-ccc1-5260-82c3-11cc328dfa98",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "leftValue": "={{ $json.file_valid }}",
+              "rightValue": ""
+            }
+          ]
+        },
+        "looseTypeValidation": true
+      }
+    },
+    {
+      "id": "7278db2d-13ed-522c-bbce-e5b906478be6",
+      "name": "Campaign Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        600,
+        120
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "9ca71db2-f926-5aea-88d1-b30db476cbf4",
+              "name": "vision_model",
+              "value": "openai/gpt-6.3-astra",
+              "type": "string"
+            },
+            {
+              "id": "aca146f5-d7c0-5181-a0c7-f674a15b0ed3",
+              "name": "image_model",
+              "value": "gemini-nano-banana-3",
+              "type": "string"
+            },
+            {
+              "id": "7859cf11-029b-5b8b-a81b-d98639897ba3",
+              "name": "image_size",
+              "value": "2K",
+              "type": "string"
+            },
+            {
+              "id": "6333ee12-2378-54f3-9c0d-9601795279d5",
+              "name": "video_draft_model",
+              "value": "bytedance/seedance-2.6-flash",
+              "type": "string"
+            },
+            {
+              "id": "7c957075-325b-52ac-a985-1bb3042e21df",
+              "name": "video_final_model",
+              "value": "bytedance/seedance-2.6",
+              "type": "string"
+            },
+            {
+              "id": "0e25e0ef-8caa-5779-bb1a-592a52938986",
+              "name": "video_duration_sec",
+              "value": 5,
+              "type": "number"
+            },
+            {
+              "id": "88cad0c2-6d87-5013-a459-501011771502",
+              "name": "daily_budget_usd",
+              "value": 5,
+              "type": "number"
+            },
+            {
+              "id": "d8349fc8-eccd-53a1-a612-efc82bca451c",
+              "name": "max_qa_repairs",
+              "value": 2,
+              "type": "number"
+            },
+            {
+              "id": "d1fd5ac0-a272-5ea3-b215-5514a017af40",
+              "name": "max_poll_attempts",
+              "value": 45,
+              "type": "number"
+            },
+            {
+              "id": "d587b6d4-0960-5b66-856f-788979380038",
+              "name": "forbidden_claims",
+              "value": "guaranteed, #1, miracle, cure, free forever",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "3680d691-0ce9-577d-afb2-5bee5dbcee6a",
+      "name": "Audit Product Photo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        800,
+        120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.getapi.pro/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $('Campaign Settings').first().json.vision_model, response_format: { type: 'json_object' }, max_completion_tokens: 1200, messages: [ { role: 'system', content: 'Inspect this product photo before advertising generation. Return one JSON object only: {\"usable\": true, \"has_human_face\": false, \"is_blurry\": false, \"product_summary\": \"concise shape, color, and material description\", \"visual_palette\": \"3 main colors\", \"issues\": []}. Set usable=false if a human face appears, the image is blurred/dark, or the product subject is unclear.' }, { role: 'user', content: [{ type: 'text', text: 'Product: ' + $('Encode & Validate Photo').first().json.product_name }, { type: 'image_url', image_url: { url: $('Encode & Validate Photo').first().json.photo_data_uri } }] } ] }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_GETAPI_HEADER_AUTH_CREDENTIAL",
+          "name": "GetAPI Header Auth"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "de5b7cb3-3e9e-5ad6-83d1-603d87129971",
+      "name": "Parse Photo Audit",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        120
+      ],
+      "parameters": {
+        "jsCode": "// Parses vision QA JSON and captures x-getapi-generation-id for cost reconciliation.\nconst resp = $input.first().json || {};\nconst headers = resp.headers || {};\nconst genId = String(headers['x-getapi-generation-id'] || headers['X-GetAPI-Generation-Id'] || '').trim();\n\nconst body = resp.body || resp;\nconst rawError = resp.error || body?.error;\nif (rawError) {\n  return [{\n    json: {\n      usable: false,\n      audit_gen_id: genId,\n      stop_title: 'Could not verify product photo',\n      stop_message: 'The visual quality check returned an error before any image or video generation ran. Confirm your GetAPI Header Auth credential and try again.'\n    }\n  }];\n}\n\nconst contentRaw = body?.choices?.[0]?.message?.content;\nlet text = '';\nif (typeof contentRaw === 'string') {\n  text = contentRaw;\n} else if (Array.isArray(contentRaw)) {\n  text = contentRaw.map((p) => (typeof p === 'string' ? p : p?.text || '')).join('\\n');\n}\n\nconst cleaned = text.replace(/```json\\s*/gi, '').replace(/```\\s*/g, '').trim();\nlet parsed = null;\ntry {\n  parsed = JSON.parse(cleaned);\n} catch {\n  const m = cleaned.match(/\\{[\\s\\S]*\\}/);\n  if (m) {\n    try { parsed = JSON.parse(m[0]); } catch {}\n  }\n}\n\nif (!parsed || typeof parsed !== 'object') {\n  return [{\n    json: {\n      usable: false,\n      audit_gen_id: genId,\n      stop_title: 'Visual QA response unreadable',\n      stop_message: 'The vision model did not return valid JSON. Re-run the form with a sharp product-only photo; no media jobs were submitted.'\n    }\n  }];\n}\n\nconst hasFace = Boolean(parsed.has_human_face);\nconst isBlurry = Boolean(parsed.is_blurry);\nconst usable = Boolean(parsed.usable) && !hasFace && !isBlurry;\nconst issues = Array.isArray(parsed.issues) ? parsed.issues.map((x) => String(x)).filter(Boolean) : [];\nconst stopDetail = issues.length > 0\n  ? issues.join('; ')\n  : (hasFace\n      ? 'Detected a human face. Seedance rejects photos containing real human faces.'\n      : (isBlurry ? 'Image is too blurry or dark to preserve product details.' : 'Subject is unclear.'));\n\nreturn [{\n  json: {\n    usable,\n    has_human_face: hasFace,\n    is_blurry: isBlurry,\n    product_summary: String(parsed.product_summary || '').trim(),\n    visual_palette: String(parsed.visual_palette || '').trim(),\n    issues,\n    audit_gen_id: genId,\n    stop_title: usable ? '' : 'Product photo did not pass pre-flight QA',\n    stop_message: usable ? '' : `${stopDetail} Upload a clear product-only photo and try again. No image or video generation ran.`\n  }\n}];"
+      }
+    },
+    {
+      "id": "c5752870-37c1-5f13-9f8d-def48d0b25e7",
+      "name": "Photo Usable?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1200,
+        120
+      ],
+      "parameters": {
+        "options": {},
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "4de9987f-4fc8-5581-8ddf-9553af1c44b4",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "leftValue": "={{ $json.usable }}",
+              "rightValue": ""
+            }
+          ]
+        },
+        "looseTypeValidation": true
+      }
+    },
+    {
+      "id": "4d17897a-5ea6-52c7-a8cf-9edddda8fc08",
+      "name": "Stop With Guidance",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.3,
+      "position": [
+        1200,
+        320
+      ],
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "text",
+        "completionTitle": "={{ $json.stop_title || 'Campaign paused before media generation' }}",
+        "completionMessage": "={{ $json.stop_message || 'Check your uploaded photo, budget, or GetAPI credential and run the workflow again.' }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "ba6695ad-d056-55b7-aa5a-86054e293415",
+      "name": "Sticky Note - 2. Live Quotes & Budget",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1600,
+        0
+      ],
+      "parameters": {
+        "content": "## 2. Live catalog quotes & budget\nFetches live USD tariffs directly from GetAPI's public catalog (zero hardcoded prices), initializes the `GetAPI_Campaign_Studio` Data Table, checks today's spend cap, and collects past titles to prevent repeat ideas.",
+        "width": 1060,
+        "height": 500,
+        "color": 7
+      }
+    },
+    {
+      "id": "6cdaf938-4abd-50e4-8c3b-2cef2b0cf9e4",
+      "name": "Fetch Live GetAPI Catalog",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1640,
+        120
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.getapi.pro/api/public/catalog",
+        "authentication": "none",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "8def2bdf-173f-5cb0-825c-f5205d936682",
+      "name": "Ensure Campaign Ledger Table",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        1840,
+        120
+      ],
+      "parameters": {
+        "resource": "table",
+        "operation": "create",
+        "tableName": "GetAPI_Campaign_Studio",
+        "columns": {
+          "column": [
+            {
+              "name": "campaign_key",
+              "type": "string"
+            },
+            {
+              "name": "day",
+              "type": "string"
+            },
+            {
+              "name": "product",
+              "type": "string"
+            },
+            {
+              "name": "concept_title",
+              "type": "string"
+            },
+            {
+              "name": "tier",
+              "type": "string"
+            },
+            {
+              "name": "aspect_ratio",
+              "type": "string"
+            },
+            {
+              "name": "poster_gen_id",
+              "type": "string"
+            },
+            {
+              "name": "video_task_id",
+              "type": "string"
+            },
+            {
+              "name": "video_gen_id",
+              "type": "string"
+            },
+            {
+              "name": "status",
+              "type": "string"
+            },
+            {
+              "name": "estimated_usd",
+              "type": "number"
+            },
+            {
+              "name": "settled_usd",
+              "type": "number"
+            },
+            {
+              "name": "receipt_ids",
+              "type": "string"
+            },
+            {
+              "name": "video_url",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "createIfNotExists": true
+        }
+      }
+    },
+    {
+      "id": "1ceca463-3b4c-5fba-84d0-2de23fd38b08",
+      "name": "Load Today Spend & History",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        2040,
+        120
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Ensure Campaign Ledger Table').first().json.id }}"
+        },
+        "matchType": "anyCondition",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "day",
+              "condition": "eq",
+              "keyValue": "={{ $now.toISODate() }}"
+            },
+            {
+              "keyName": "product",
+              "condition": "eq",
+              "keyValue": "={{ $('Encode & Validate Photo').first().json.product_name }}"
+            }
+          ]
+        },
+        "returnAll": true
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "9e13b981-3c4b-5ec3-8824-8fb907991e7f",
+      "name": "Compute Live Quotes & Budget",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2240,
+        120
+      ],
+      "parameters": {
+        "jsCode": "// Parses live USD tariffs from /api/public/catalog (zero hardcoded rates) and checks daily budget.\nconst settings = $('Campaign Settings').first().json;\nconst photo = $('Encode & Validate Photo').first().json;\nconst ledgerRows = $input.all().map((item) => item.json || {});\nconst catalogResp = $('Fetch Live GetAPI Catalog').first().json || {};\nconst models = catalogResp?.data?.models || catalogResp?.body?.data?.models || [];\n\nconst normalizeId = (id) => String(id || '').toLowerCase().trim().replace(/^[a-z0-9_-]+\\//, '');\nconst findModel = (targetId) => {\n  const want = normalizeId(targetId);\n  return models.find((m) => normalizeId(m.id) === want) || null;\n};\n\nconst getImageUnitPrice = (modelId, sizeTier) => {\n  const m = findModel(modelId);\n  if (!m || !m.pricing) return null;\n  const tierKey = String(sizeTier || '2k').toLowerCase();\n  const variants = m.pricing.variants || [];\n  const v = variants.find((x) => String(x?.match?.size_tier || '').toLowerCase() === tierKey);\n  if (v && Number.isFinite(Number(v.price))) return Number(v.price);\n  const dt = (m.pricing.display_tiers || []).find((t) =>\n    (t.conditions || []).some((c) => c.field === 'size_tier' && String(c.value).toLowerCase() === tierKey)\n  );\n  if (dt && Number.isFinite(Number(dt?.rates?.unit_price))) return Number(dt.rates.unit_price);\n  return Number.isFinite(Number(m.pricing.unit_price)) ? Number(m.pricing.unit_price) : null;\n};\n\n// Ark documented output pixel dimensions for Seedance token estimation\nconst SEEDANCE_DIMS = {\n  '480p': { '16:9': [854, 480], '4:3': [752, 560], '1:1': [640, 640], '3:4': [560, 752], '9:16': [480, 854] },\n  '720p': { '16:9': [1280, 720], '4:3': [1112, 834], '1:1': [960, 960], '3:4': [834, 1112], '9:16': [720, 1280] },\n  '1080p': { '16:9': [1920, 1080], '4:3': [1664, 1248], '1:1': [1440, 1440], '3:4': [1248, 1664], '9:16': [1080, 1920] },\n  '4k': { '16:9': [3840, 2160], '4:3': [3326, 2494], '1:1': [2880, 2880], '3:4': [2494, 3326], '9:16': [2160, 3840] }\n};\n\nconst getVideoPerMTokPrice = (modelId, resolution) => {\n  const m = findModel(modelId);\n  if (!m || !m.pricing) return null;\n  const resKey = String(resolution || '720p').toLowerCase();\n  const variants = m.pricing.variants || [];\n  const v = variants.find((x) =>\n    String(x?.match?.resolution || '').toLowerCase() === resKey &&\n    String(x?.match?.reference_type || 'none').toLowerCase() === 'none'\n  );\n  if (v && Number.isFinite(Number(v.price))) return Number(v.price);\n  const dt = (m.pricing.display_tiers || []).find((t) => {\n    const conds = t.conditions || [];\n    return conds.some((c) => c.field === 'resolution' && String(c.value).toLowerCase() === resKey) &&\n           conds.some((c) => c.field === 'reference_type' && String(c.value).toLowerCase() === 'none');\n  });\n  if (dt && Number.isFinite(Number(dt?.rates?.unit_price))) return Number(dt.rates.unit_price);\n  return Number.isFinite(Number(m.pricing.output)) ? Number(m.pricing.output) : null;\n};\n\nconst estimateVideoUsd = (modelId, resolution, ratio, seconds) => {\n  const perM = getVideoPerMTokPrice(modelId, resolution);\n  const resTable = SEEDANCE_DIMS[String(resolution).toLowerCase()] || SEEDANCE_DIMS['720p'];\n  const dims = resTable[ratio] || resTable['9:16'];\n  if (perM === null) return null;\n  const tokens = Math.ceil((seconds * dims[0] * dims[1] * 24) / 1024);\n  return Number(((perM * tokens) / 1_000_000).toFixed(4));\n};\n\nconst duration = Math.max(4, Math.min(15, Number(settings.video_duration_sec || 5)));\nconst ratio = SEEDANCE_DIMS['720p'][photo.aspect_ratio] ? photo.aspect_ratio : '9:16';\nconst posterSize = String(settings.image_size || '2K').toLowerCase();\n\nconst posterUsd = getImageUnitPrice(settings.image_model, posterSize);\nconst draft480Usd = estimateVideoUsd(settings.video_draft_model, '480p', ratio, duration);\nconst final1080Usd = estimateVideoUsd(settings.video_final_model, '1080p', ratio, duration);\nconst master4kUsd = estimateVideoUsd(settings.video_final_model, '4k', ratio, duration);\n\nif (posterUsd === null || draft480Usd === null || final1080Usd === null || master4kUsd === null) {\n  return [{\n    json: {\n      budget_ok: false,\n      catalog_ok: false,\n      stop_title: 'Live pricing catalog unavailable',\n      stop_message: 'Could not read live USD rates from https://api.getapi.pro/api/public/catalog. No media jobs were submitted; please retry once the catalog endpoint responds.'\n    }\n  }];\n}\n\nconst todayIso = $now.toISODate();\nlet spentTodayUsd = 0;\nconst pastConcepts = [];\nfor (const row of ledgerRows) {\n  if (!row || Object.keys(row).length === 0) continue;\n  if (String(row.day || '') === todayIso) {\n    const val = Number(row.settled_usd ?? row.estimated_usd ?? 0);\n    if (Number.isFinite(val) && val > 0) spentTodayUsd += val;\n  }\n  if (String(row.product || '').trim().toLowerCase() === photo.product_name.toLowerCase() && row.concept_title) {\n    pastConcepts.push(String(row.concept_title).trim());\n  }\n}\n\nspentTodayUsd = Number(spentTodayUsd.toFixed(4));\nconst overrideRaw = String(photo.budget_override_raw ?? '').trim();\nconst parsedOverride = overrideRaw !== '' ? Number(overrideRaw) : NaN;\nconst fallbackBudget = Number(photo.effective_daily_budget_usd ?? settings.daily_budget_usd ?? 5);\nconst dailyLimit = Number.isFinite(parsedOverride) && parsedOverride > 0\n  ? parsedOverride\n  : fallbackBudget;\nconst remainingBudget = Number(Math.max(0, dailyLimit - spentTodayUsd).toFixed(4));\nconst quotes = {\n  poster_only: Number(posterUsd.toFixed(4)),\n  poster_480p: Number((posterUsd + draft480Usd).toFixed(4)),\n  poster_1080p: Number((posterUsd + final1080Usd).toFixed(4)),\n  poster_4k: Number((posterUsd + master4kUsd).toFixed(4))\n};\nconst unitQuotes = {\n  poster_usd: posterUsd,\n  draft_480p_usd: draft480Usd,\n  final_1080p_usd: final1080Usd,\n  master_4k_usd: master4kUsd\n};\n\nconst minTierCost = quotes.poster_only;\nconst budgetOk = remainingBudget >= minTierCost;\nconst uniquePast = [...new Set(pastConcepts)].slice(-12);\n\nreturn [{\n  json: {\n    budget_ok: budgetOk,\n    catalog_ok: true,\n    today_iso: todayIso,\n    duration_sec: duration,\n    aspect_ratio: ratio,\n    spent_today_usd: spentTodayUsd,\n    daily_limit_usd: dailyLimit,\n    remaining_budget_usd: remainingBudget,\n    quotes,\n    unit_quotes: unitQuotes,\n    past_concepts: uniquePast,\n    ledger_table_id: $('Ensure Campaign Ledger Table').first().json.id,\n    stop_title: budgetOk ? '' : 'Daily campaign budget reached',\n    stop_message: budgetOk\n      ? ''\n      : `Today's recorded spend ($${spentTodayUsd.toFixed(4)}) leaves $${remainingBudget.toFixed(4)} under your $${dailyLimit.toFixed(2)} daily cap, below the minimum poster estimate ($${minTierCost.toFixed(4)}). Increase Daily budget override or try tomorrow.`\n  }\n}];"
+      }
+    },
+    {
+      "id": "dba7ccf3-5c39-5b6b-b558-8d305e69bb0b",
+      "name": "Budget Available?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2440,
+        120
+      ],
+      "parameters": {
+        "options": {},
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "ad8b806a-cae2-5d91-8746-e5b45d17f344",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "leftValue": "={{ $json.budget_ok }}",
+              "rightValue": ""
+            }
+          ]
+        },
+        "looseTypeValidation": true
+      }
+    },
+    {
+      "id": "ec6e0e6a-1eed-5b84-acf3-8e877946b48c",
+      "name": "Stop: Budget Reached",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.3,
+      "position": [
+        2440,
+        320
+      ],
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "text",
+        "completionTitle": "={{ $json.stop_title || 'Daily campaign budget reached' }}",
+        "completionMessage": "={{ $json.stop_message || 'Increase Daily budget override or try again tomorrow.' }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "a316920c-9924-52df-a6e1-365b5f103700",
+      "name": "Sticky Note - 3. Creative Direction & QA",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2720,
+        0
+      ],
+      "parameters": {
+        "content": "## 3. Creative direction & QA loop\nDrafts three distinct poster and video concepts from the audited product visuals. A code check catches restricted claims, duplicate titles, and oversized voiceovers, looping back for up to two auto-repairs.",
+        "width": 860,
+        "height": 500,
+        "color": 7
+      }
+    },
+    {
+      "id": "29a02d9f-6e0e-5b35-aa03-505661f85cf3",
+      "name": "Init Concept Loop",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2760,
+        120
+      ],
+      "parameters": {
+        "jsCode": "// Initializes the creative drafting and self-healing QA loop state.\nreturn [{\n  json: {\n    attempt: 0,\n    critique: '',\n    user_notes: '',\n    draft_gen_ids: []\n  }\n}];"
+      }
+    },
+    {
+      "id": "abf0f3a4-12e0-5174-b870-9477a3a0e0ea",
+      "name": "Draft 3 Campaign Concepts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2960,
+        120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.getapi.pro/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $('Campaign Settings').first().json.vision_model, response_format: { type: 'json_object' }, max_completion_tokens: 3000, messages: [ { role: 'system', content: 'You are a senior e-commerce creative director. Return one JSON object only: {\"concepts\": [{\"title\": \"short unique name\", \"hook_angle\": \"one sentence\", \"poster_prompt\": \"photorealistic hero poster direction keeping the uploaded product unchanged\", \"video_prompt\": \"camera motion, lighting, and natural sound cue for the exact duration\", \"voiceover_line\": \"concise spoken line fitting the duration\", \"social_caption\": \"clean social post caption without hashtags spam\"}]}. Never use restricted claims: ' + $('Campaign Settings').first().json.forbidden_claims + '. Never repeat past titles: ' + JSON.stringify($('Compute Live Quotes & Budget').first().json.past_concepts || []) + '.' }, { role: 'user', content: 'Product: ' + $('Encode & Validate Photo').first().json.product_name + '\\nSummary: ' + $('Parse Photo Audit').first().json.product_summary + '\\nPalette: ' + $('Parse Photo Audit').first().json.visual_palette + '\\nSelling points: ' + $('Encode & Validate Photo').first().json.selling_points + '\\nAudience: ' + $('Encode & Validate Photo').first().json.audience + '\\nTone: ' + $('Encode & Validate Photo').first().json.campaign_tone + '\\nVideo duration: ' + $('Compute Live Quotes & Budget').first().json.duration_sec + 's\\nUser revision notes: ' + ($json.user_notes || 'none') + '\\nFix these QA issues: ' + ($json.critique || 'none') } ] }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          },
+          "timeout": 90000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_GETAPI_HEADER_AUTH_CREDENTIAL",
+          "name": "GetAPI Header Auth"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2500
+    },
+    {
+      "id": "2ab99cb3-14a0-57ee-bd55-4acba3952aac",
+      "name": "Validate & Score Concepts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3160,
+        120
+      ],
+      "parameters": {
+        "jsCode": "// Validates creative concepts JSON for banned claims, pacing, and novelty against ledger history.\nconst settings = $('Campaign Settings').first().json;\nconst budget = $('Compute Live Quotes & Budget').first().json;\nconst resp = $input.first().json || {};\nconst headers = resp.headers || {};\nconst newGenId = String(headers['x-getapi-generation-id'] || headers['X-GetAPI-Generation-Id'] || '').trim();\n\nconst maxRepairs = Number(settings.max_qa_repairs || 2);\nconst attempt = (typeof $runIndex === 'number' ? $runIndex : 0) + 1;\n\nlet prevNotes = '';\nlet prevGenIds = [];\ntry {\n  const prevState = $('Init Concept Loop').first().json || {};\n  prevNotes = String(prevState.user_notes || '');\n  prevGenIds = Array.isArray(prevState.draft_gen_ids) ? [...prevState.draft_gen_ids] : [];\n} catch {}\ntry {\n  if ($('Parse Approval Decision').isExecuted) {\n    const rev = $('Parse Approval Decision').last().json;\n    if (rev && rev.user_notes) prevNotes = String(rev.user_notes);\n  }\n} catch {}\nif (newGenId && !prevGenIds.includes(newGenId)) prevGenIds.push(newGenId);\n\nconst body = resp.body || resp;\nconst contentRaw = body?.choices?.[0]?.message?.content;\nlet rawText = '';\nif (typeof contentRaw === 'string') rawText = contentRaw;\nelse if (Array.isArray(contentRaw)) rawText = contentRaw.map((p) => (typeof p === 'string' ? p : p?.text || '')).join('\\n');\nconst cleaned = rawText.replace(/```json\\s*/gi, '').replace(/```\\s*/g, '').trim();\n\nlet parsed = null;\ntry {\n  parsed = JSON.parse(cleaned);\n} catch {\n  const m = cleaned.match(/\\{[\\s\\S]*\\}/);\n  if (m) { try { parsed = JSON.parse(m[0]); } catch {} }\n}\n\nconst forbidden = String(settings.forbidden_claims || '')\n  .split(',')\n  .map((w) => w.trim().toLowerCase())\n  .filter(Boolean);\nconst pastTitles = (budget.past_concepts || []).map((t) => String(t).toLowerCase());\nconst maxWords = Math.ceil(Number(budget.duration_sec || 5) * 3.2);\n\nconst issues = [];\nlet concepts = [];\nif (!parsed || !Array.isArray(parsed.concepts) || parsed.concepts.length < 3) {\n  issues.push('Return exactly 3 complete concept objects inside a JSON \"concepts\" array.');\n} else {\n  concepts = parsed.concepts.slice(0, 3).map((c, idx) => {\n    const obj = {\n      index: idx + 1,\n      title: String(c?.title || '').trim(),\n      hook_angle: String(c?.hook_angle || '').trim(),\n      poster_prompt: String(c?.poster_prompt || '').trim(),\n      video_prompt: String(c?.video_prompt || '').trim(),\n      voiceover_line: String(c?.voiceover_line || '').trim(),\n      social_caption: String(c?.social_caption || '').trim(),\n      warnings: []\n    };\n    const combined = `${obj.title} ${obj.hook_angle} ${obj.poster_prompt} ${obj.video_prompt} ${obj.voiceover_line} ${obj.social_caption}`.toLowerCase();\n    for (const bad of forbidden) {\n      if (bad && combined.includes(bad)) {\n        const msg = `Concept ${idx + 1} uses restricted claim \"${bad}\"`;\n        obj.warnings.push(msg);\n        issues.push(msg);\n      }\n    }\n    if (obj.title && pastTitles.includes(obj.title.toLowerCase())) {\n      const msg = `Concept ${idx + 1} repeats prior campaign title \"${obj.title}\"`;\n      obj.warnings.push(msg);\n      issues.push(msg);\n    }\n    const voWords = obj.voiceover_line.split(/\\s+/).filter(Boolean).length;\n    if (voWords > maxWords) {\n      const msg = `Concept ${idx + 1} voiceover has ${voWords} words (max ${maxWords} for ${budget.duration_sec}s)`;\n      obj.warnings.push(msg);\n      issues.push(msg);\n    }\n    if (!obj.title || !obj.poster_prompt || !obj.video_prompt || !obj.social_caption) {\n      const msg = `Concept ${idx + 1} is missing required prompt or caption fields`;\n      obj.warnings.push(msg);\n      issues.push(msg);\n    }\n    return obj;\n  });\n}\n\nconst passed = issues.length === 0 && concepts.length === 3;\nconst ready = passed || attempt > maxRepairs;\n\nreturn [{\n  json: {\n    passed,\n    ready,\n    attempt,\n    max_repairs: maxRepairs,\n    critique: issues.join(' | '),\n    user_notes: prevNotes,\n    concepts,\n    draft_gen_ids: prevGenIds,\n    draft_gen_id: newGenId\n  }\n}];"
+      }
+    },
+    {
+      "id": "6003f568-5064-56cf-a7de-a4ded786c832",
+      "name": "Concepts Ready?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3360,
+        120
+      ],
+      "parameters": {
+        "options": {},
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "0de18e5a-abd9-5985-b777-a75ac591e22e",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "leftValue": "={{ $json.ready }}",
+              "rightValue": ""
+            }
+          ]
+        },
+        "looseTypeValidation": true
+      }
+    },
+    {
+      "id": "e5dd87cc-1f94-5cca-8c2c-08275e725e91",
+      "name": "Sticky Note - 4. Human Approval Gate",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        3640,
+        0
+      ],
+      "parameters": {
+        "content": "## 4. Human approval gate\nPresents all three concepts beside live USD estimates for poster-only, 480p draft, 1080p, or 4K packages. You can approve one option, request a free rewrite, or cancel at zero media spend.",
+        "width": 1060,
+        "height": 500,
+        "color": 7
+      }
+    },
+    {
+      "id": "1a9b4722-6eea-5f3c-9944-7d8667e36bbf",
+      "name": "Build Approval Page",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3680,
+        120
+      ],
+      "parameters": {
+        "jsCode": "// Builds the interactive human-in-the-loop approval page showing live USD estimates.\nconst budget = $('Compute Live Quotes & Budget').first().json;\nconst qa = $('Validate & Score Concepts').last().json;\nconst photo = $('Encode & Validate Photo').first().json;\nconst incoming = $input.first().json || {};\nconst hint = String(incoming.approval_hint || '').trim();\n\nconst esc = (s) => String(s ?? '').replace(/[&<>\"']/g, (ch) => `&#${ch.charCodeAt(0)};`);\nconst usd = (n) => `$${Number(n).toFixed(4)}`;\n\nconst conceptBlocks = (qa.concepts || []).map((c) => {\n  const warn = (c.warnings && c.warnings.length)\n    ? `<p style=\"color:#b45309\"><b>QA notice:</b> ${esc(c.warnings.join(', '))}</p>`\n    : '';\n  return [\n    `<h3>${c.index}. ${esc(c.title)}</h3>`,\n    `<p><b>Hook:</b> ${esc(c.hook_angle)}</p>`,\n    `<p><b>Poster direction:</b> ${esc(c.poster_prompt)}</p>`,\n    `<p><b>Video motion (${budget.duration_sec}s):</b> ${esc(c.video_prompt)}</p>`,\n    `<p><b>Voiceover:</b> ${esc(c.voiceover_line)}</p>`,\n    `<p><b>Caption:</b> ${esc(c.social_caption)}</p>`,\n    warn\n  ].join('');\n});\n\nconst summaryHtml = [\n  hint ? `<p style=\"color:#b91c1c\"><b>${esc(hint)}</b></p>` : '',\n  `<p><b>Product:</b> ${esc(photo.product_name)} | <b>Ratio:</b> ${esc(budget.aspect_ratio)} | <b>Remaining daily budget:</b> ${usd(budget.remaining_budget_usd)} of ${usd(budget.daily_limit_usd)}</p>`,\n  `<p>Live USD estimates come directly from GetAPI's public catalog right now. Final settled charges are audited via <code>/v1/generation</code> after completion.</p>`,\n  qa.passed ? '' : `<p style=\"color:#b45309\"><b>Note:</b> Auto-QA reached max retries (${qa.attempt - 1}); review flagged lines before approving.</p>`,\n  ...conceptBlocks\n].join('');\n\nconst conceptLabels = (qa.concepts || []).map((c) => `${c.index}. ${c.title}`);\nconst tierOptions = {\n  poster_only: `Poster only — Nano Banana 3 (${usd(budget.quotes.poster_only)})`,\n  poster_480p: `Poster + ${budget.duration_sec}s 480p draft video — Seedance 2.6 Flash (${usd(budget.quotes.poster_480p)})`,\n  poster_1080p: `Poster + ${budget.duration_sec}s 1080p video — Seedance 2.6 (${usd(budget.quotes.poster_1080p)})`,\n  poster_4k: `Poster + ${budget.duration_sec}s 4K master video — Seedance 2.6 (${usd(budget.quotes.poster_4k)})`\n};\nconst actionOptions = {\n  produce: 'Approve & generate selected package',\n  revise: 'Rewrite concepts with my notes ($0 media spend)',\n  cancel: 'Cancel campaign ($0 media spend)'\n};\n\nconst fields = [\n  { fieldType: 'html', elementName: 'campaign_preview', html: summaryHtml },\n  {\n    fieldLabel: 'Selected concept',\n    fieldType: 'dropdown',\n    requiredField: false,\n    fieldOptions: { values: conceptLabels.map((o) => ({ option: o })) }\n  },\n  {\n    fieldLabel: 'Output package',\n    fieldType: 'dropdown',\n    requiredField: false,\n    fieldOptions: { values: Object.values(tierOptions).map((o) => ({ option: o })) }\n  },\n  {\n    fieldLabel: 'Decision',\n    fieldType: 'dropdown',\n    requiredField: true,\n    fieldOptions: { values: Object.values(actionOptions).map((o) => ({ option: o })) }\n  },\n  {\n    fieldLabel: 'Notes for rewriting (optional)',\n    fieldType: 'textarea',\n    requiredField: false,\n    placeholder: 'Example: make the lighting warmer and highlight portability for commuters.'\n  }\n];\n\nreturn [{\n  json: {\n    fields,\n    concept_labels: conceptLabels,\n    tier_options: tierOptions,\n    action_options: actionOptions,\n    concepts: qa.concepts || []\n  }\n}];"
+      }
+    },
+    {
+      "id": "884183ca-4536-578c-99e4-54d7a317239a",
+      "name": "Approve Concept & Tier",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.3,
+      "position": [
+        3880,
+        120
+      ],
+      "parameters": {
+        "operation": "page",
+        "defineForm": "json",
+        "jsonOutput": "={{ JSON.stringify($json.fields) }}",
+        "options": {
+          "formTitle": "Approve your campaign concept & package",
+          "buttonLabel": "Continue",
+          "formDescription": "Video rendering can take 2 to 6 minutes. Keep this page open until the delivery & cost ledger appears."
+        }
+      }
+    },
+    {
+      "id": "f26e1e4d-4fe3-572c-a40d-341e86da8086",
+      "name": "Parse Approval Decision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4080,
+        120
+      ],
+      "parameters": {
+        "jsCode": "// Parses the human decision and enforces the remaining daily budget before any billable call.\nconst page = $('Build Approval Page').last().json;\nconst budget = $('Compute Live Quotes & Budget').first().json;\nconst answer = $input.first().json || {};\n\nconst decisionLabel = String(answer['Decision'] || '');\nconst decisionKey = Object.keys(page.action_options).find((k) => page.action_options[k] === decisionLabel) || 'cancel';\nconst notes = String(answer['Notes for rewriting (optional)'] || '').trim();\n\nif (decisionKey === 'cancel') {\n  return [{ json: { route: 'cancel', approval_hint: '' } }];\n}\nif (decisionKey === 'revise') {\n  return [{\n    json: {\n      route: 'revise',\n      attempt: 0,\n      critique: 'User requested a fresh rewrite.',\n      user_notes: notes || 'Propose three sharper, completely different campaign angles.'\n    }\n  }];\n}\n\nconst conceptLabel = String(answer['Selected concept'] || '');\nconst conceptIdx = page.concept_labels.indexOf(conceptLabel);\nconst selectedConcept = page.concepts[conceptIdx >= 0 ? conceptIdx : 0];\nif (!selectedConcept) {\n  return [{ json: { route: 'over_budget', approval_hint: 'Please select a concept before generating.' } }];\n}\n\nconst tierLabel = String(answer['Output package'] || '');\nconst tierKey = Object.keys(page.tier_options).find((k) => page.tier_options[k] === tierLabel) || 'poster_only';\nconst estimatedUsd = Number(budget.quotes[tierKey] ?? budget.quotes.poster_only);\n\nif (estimatedUsd > Number(budget.remaining_budget_usd)) {\n  return [{\n    json: {\n      route: 'over_budget',\n      approval_hint: `Selected package ($${estimatedUsd.toFixed(4)}) exceeds remaining daily budget ($${Number(budget.remaining_budget_usd).toFixed(4)}). Pick a lower tier or cancel.`\n    }\n  }];\n}\n\nconst campaignKey = `cmp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;\nconst videoConfigMap = {\n  poster_only: { generate_video: false, video_model: '', resolution: '' },\n  poster_480p: { generate_video: true, video_model: $('Campaign Settings').first().json.video_draft_model, resolution: '480p' },\n  poster_1080p: { generate_video: true, video_model: $('Campaign Settings').first().json.video_final_model, resolution: '1080p' },\n  poster_4k: { generate_video: true, video_model: $('Campaign Settings').first().json.video_final_model, resolution: '4k' }\n};\nconst vc = videoConfigMap[tierKey] || videoConfigMap.poster_only;\n\nreturn [{\n  json: {\n    route: 'produce',\n    campaign_key: campaignKey,\n    tier: tierKey,\n    estimated_usd: estimatedUsd,\n    selected_concept: selectedConcept,\n    generate_video: vc.generate_video,\n    video_model: vc.video_model,\n    video_resolution: vc.resolution,\n    aspect_ratio: budget.aspect_ratio,\n    duration_sec: budget.duration_sec\n  }\n}];"
+      }
+    },
+    {
+      "id": "ee42f271-3ec0-51bb-9a6b-3dfed4d8a806",
+      "name": "Route Approval Decision",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        4280,
+        120
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "outputKey": "Produce",
+              "conditions": {
+                "options": {
+                  "version": 2,
+                  "leftValue": "",
+                  "caseSensitive": true,
+                  "typeValidation": "loose"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "dfe2b914-9ac0-5705-8113-7d93dbd3bfbf",
+                    "operator": {
+                      "name": "filter.operator.equals",
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "produce"
+                  }
+                ]
+              },
+              "renameOutput": true
+            },
+            {
+              "outputKey": "Revise",
+              "conditions": {
+                "options": {
+                  "version": 2,
+                  "leftValue": "",
+                  "caseSensitive": true,
+                  "typeValidation": "loose"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "afaef874-9b12-5c9c-a87a-ca3a9f28bc40",
+                    "operator": {
+                      "name": "filter.operator.equals",
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "revise"
+                  }
+                ]
+              },
+              "renameOutput": true
+            },
+            {
+              "outputKey": "Over Budget",
+              "conditions": {
+                "options": {
+                  "version": 2,
+                  "leftValue": "",
+                  "caseSensitive": true,
+                  "typeValidation": "loose"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "f0429275-a0f9-5c91-9c7e-dae1bc93c905",
+                    "operator": {
+                      "name": "filter.operator.equals",
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "over_budget"
+                  }
+                ]
+              },
+              "renameOutput": true
+            },
+            {
+              "outputKey": "Cancel",
+              "conditions": {
+                "options": {
+                  "version": 2,
+                  "leftValue": "",
+                  "caseSensitive": true,
+                  "typeValidation": "loose"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "a5193c38-6dd6-5c56-94b8-7bda233d8504",
+                    "operator": {
+                      "name": "filter.operator.equals",
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "cancel"
+                  }
+                ]
+              },
+              "renameOutput": true
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e2407aa5-9e5d-5022-bfb8-7205e182aec6",
+      "name": "Stop: Cancelled",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.3,
+      "position": [
+        4480,
+        320
+      ],
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "text",
+        "completionTitle": "Campaign cancelled",
+        "completionMessage": "No image or video generation jobs were submitted.",
+        "options": {}
+      }
+    },
+    {
+      "id": "85a0e7e2-6232-5a9b-9463-9fc9dd60ab39",
+      "name": "Sticky Note - 5. Hero Poster Studio",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        600
+      ],
+      "parameters": {
+        "content": "## 5. Hero poster studio (Nano Banana 3)\nGenerates the approved hero poster with the uploaded product image as reference. Auto-retry is turned off to avoid duplicate charges. The campaign row is logged immediately in the Data Table.",
+        "width": 1280,
+        "height": 500,
+        "color": 7
+      }
+    },
+    {
+      "id": "f4f6fb9b-f3f8-5136-a3f2-97017f2e737d",
+      "name": "Render Hero Poster",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        740
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.getapi.pro/v1beta/models/{{ encodeURIComponent($('Campaign Settings').first().json.image_model) }}:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [ { text: $('Parse Approval Decision').last().json.selected_concept.poster_prompt }, { inlineData: { mimeType: $('Encode & Validate Photo').first().json.photo_mime_type, data: $('Encode & Validate Photo').first().json.photo_base64 } } ] }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { imageSize: $('Campaign Settings').first().json.image_size, aspectRatio: $('Parse Approval Decision').last().json.aspect_ratio } } }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          },
+          "timeout": 300000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_GETAPI_HEADER_AUTH_CREDENTIAL",
+          "name": "GetAPI Header Auth"
+        }
+      },
+      "retryOnFail": false,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "6db42bd4-db78-5131-9533-cb7fff062ee7",
+      "name": "Extract Poster & Receipt ID",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        200,
+        740
+      ],
+      "parameters": {
+        "jsCode": "// Extracts inline image bytes and x-getapi-generation-id from Gemini Nano Banana 3 response.\nconst decision = $('Parse Approval Decision').last().json;\nconst resp = $input.first().json || {};\nconst headers = resp.headers || {};\nconst posterGenId = String(headers['x-getapi-generation-id'] || headers['X-GetAPI-Generation-Id'] || '').trim();\nconst body = resp.body || resp;\n\nlet img = null;\nconst candidates = body?.candidates || [];\nfor (const c of candidates) {\n  for (const p of (c?.content?.parts || [])) {\n    if (p?.inlineData?.data) {\n      img = { data: p.inlineData.data, mimeType: p.inlineData.mimeType || 'image/png' };\n      break;\n    }\n  }\n  if (img) break;\n}\n\nif (!img) {\n  return [{\n    json: {\n      poster_ok: false,\n      campaign_key: decision.campaign_key,\n      poster_gen_id: posterGenId,\n      poster_error: 'Nano Banana 3 did not return inline image data. Check the receipt before re-running.'\n    }\n  }];\n}\n\nreturn [{\n  json: {\n    poster_ok: true,\n    campaign_key: decision.campaign_key,\n    poster_gen_id: posterGenId,\n    poster_mime_type: img.mimeType,\n    poster_data_uri: `data:${img.mimeType};base64,${img.data}`,\n    poster_error: ''\n  }\n}];"
+      }
+    },
+    {
+      "id": "b9eb2c38-0b28-557b-8685-27d1c5632ede",
+      "name": "Poster Succeeded?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        400,
+        740
+      ],
+      "parameters": {
+        "options": {},
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "1d88ab44-b639-56ee-b75e-ab03c3168ea5",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "leftValue": "={{ $json.poster_ok }}",
+              "rightValue": ""
+            }
+          ]
+        },
+        "looseTypeValidation": true
+      }
+    },
+    {
+      "id": "295544b0-e881-5c91-81ae-a06172eb0855",
+      "name": "Save Campaign to Ledger",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        600,
+        740
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Ensure Campaign Ledger Table').first().json.id }}"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "campaign_key": "={{ $('Parse Approval Decision').last().json.campaign_key }}",
+            "day": "={{ $now.toISODate() }}",
+            "product": "={{ $('Encode & Validate Photo').first().json.product_name }}",
+            "concept_title": "={{ $('Parse Approval Decision').last().json.selected_concept.title }}",
+            "tier": "={{ $('Parse Approval Decision').last().json.tier }}",
+            "aspect_ratio": "={{ $('Parse Approval Decision').last().json.aspect_ratio }}",
+            "poster_gen_id": "={{ $('Extract Poster & Receipt ID').first().json.poster_gen_id }}",
+            "video_task_id": "",
+            "video_gen_id": "",
+            "status": "poster_ready",
+            "estimated_usd": "={{ $('Parse Approval Decision').last().json.estimated_usd }}",
+            "settled_usd": 0,
+            "receipt_ids": "",
+            "video_url": ""
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "campaign_key",
+              "type": "string",
+              "display": true,
+              "removed": false,
+              "readOnly": false,
+              "required": false,
+              "displayName": "campaign_key",
+              "defaultMatch": false
+            },
+            {
+              "id": "day",
+              "type": "string",
+              "display": true,
+              "removed": false,
+              "readOnly": false,
+              "required": false,
+              "displayName": "day",
+              "defaultMatch": false
+            },
+            {
+              "id": "product",
+              "type": "string",
+              "display": true,
+              "removed": false,
+              "readOnly": false,
+              "required": false,
+              "displayName": "product",
+              "defaultMatch": false
+            },
+            {
+              "id": "concept_title",
+              "type": "string",
+              "display": true,
+              "removed": false,
+              "readOnly": false,
+              "required": false,
+              "displayName": "concept_title",
+              "defaultMatch": false
+            },
+            {
+              "id": "tier",
+              "type": "string",
+              "display": true,
+              "removed": false,
+              "readOnly": false,
+              "required": false,
+              "displayName": "tier",
+              "defaultMatch": false
+            },
+            {
+              "id": "aspect_ratio",
+              "type": "string",
+              "display": true,
+              "removed": false,
+              "readOnly": false,
+              "required": false,
+              "displayName": "aspect_ratio",
+              "defaultMatch": false
+            },
+            {
+              "id": "poster_gen_id",
+              "type": "string",
+              "display": true,
+              "removed": false,
+              "readOnly": false,
+              "required": false,
+              "displayName": "poster_gen_id",
+              "defaultMatch": false
+            },
+            {
+              "id": "video_task_id",
+              "type": "string",
+              "display": true,
+              "removed": false,
+              "readOnly": false,
+              "required": false,
+              "displayName": "video_task_id",
+              "defaultMatch": false
+            },
+            {
+              "id": "video_gen_id",
+              "type": "string",
+              "display": true,
+              "removed": false,
+              "readOnly": false,
+              "required": false,
+              "displayName": "video_gen_id",
+              "defaultMatch": false
+            },
+            {
+              "id": "status",
+              "type": "string",
+              "display": true,
+              "removed": false,
+              "readOnly": false,
+              "required": false,
+              "displayName": "status",
+              "defaultMatch": false
+            },
+            {
+              "id": "estimated_usd",
+              "type": "number",
+              "display": true,
+              "removed": false,
+              "readOnly": false,
+              "required": false,
+              "displayName": "estimated_usd",
+              "defaultMatch": false
+            },
+            {
+              "id": "settled_usd",
+              "type": "number",
+              "display": true,
+              "removed": false,
+              "readOnly": false,
+              "required": false,
+              "displayName": "settled_usd",
+              "defaultMatch": false
+            },
+            {
+              "id": "receipt_ids",
+              "type": "string",
+              "display": true,
+              "removed": false,
+              "readOnly": false,
+              "required": false,
+              "displayName": "receipt_ids",
+              "defaultMatch": false
+            },
+            {
+              "id": "video_url",
+              "type": "string",
+              "display": true,
+              "removed": false,
+              "readOnly": false,
+              "required": false,
+              "displayName": "video_url",
+              "defaultMatch": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "5e4f009c-6b27-51f4-8fec-ecae02b52c0f",
+      "name": "Generate Video Too?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        800,
+        740
+      ],
+      "parameters": {
+        "options": {},
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "f70de51c-2ab8-52e1-91e7-a23361b6f268",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "leftValue": "={{ $('Parse Approval Decision').last().json.generate_video }}",
+              "rightValue": ""
+            }
+          ]
+        },
+        "looseTypeValidation": true
+      }
+    },
+    {
+      "id": "82a57378-b6e3-5f53-8b5e-dfb1a21b41a2",
+      "name": "Mark Poster Failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        940
+      ],
+      "parameters": {
+        "jsCode": "// Normalizes a poster failure so Stage 7 audits any partial receipt without retrying billing calls.\nconst decision = $('Parse Approval Decision').last().json;\nconst incoming = $input.first().json || {};\nconst headers = incoming.headers || {};\nconst posterGenId = String(incoming.poster_gen_id || headers['x-getapi-generation-id'] || headers['X-GetAPI-Generation-Id'] || '').trim();\nreturn [{\n  json: {\n    campaign_key: decision.campaign_key,\n    final_status: 'poster_failed',\n    status_note: String(incoming.poster_error || incoming.error?.message || 'Poster request failed or timed out. Do not blindly resubmit before checking your GetAPI receipt history.'),\n    poster_gen_id: posterGenId,\n    video_task_id: '',\n    video_gen_id: '',\n    video_url: ''\n  }\n}];"
+      }
+    },
+    {
+      "id": "e15d9233-21c4-551c-901a-23a4c722e468",
+      "name": "Sticky Note - 6. Async Video Studio",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1300,
+        600
+      ],
+      "parameters": {
+        "content": "## 6. Async video studio (Seedance 2.6)\nAnimates the generated hero poster as the opening frame. Auto-retry is off to avoid double billing; the task ID is saved immediately and polled every 20 seconds up to `max_poll_attempts`.",
+        "width": 2080,
+        "height": 500,
+        "color": 7
+      }
+    },
+    {
+      "id": "d8f741c4-514b-5a66-9c08-affc2c8d20d5",
+      "name": "Prepare Seedance Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        740
+      ],
+      "parameters": {
+        "jsCode": "// Builds the Seedance 2.6 / 2.6 Flash async image-to-video request using the generated poster as first frame.\nconst decision = $('Parse Approval Decision').last().json;\nconst poster = $('Extract Poster & Receipt ID').first().json;\nconst concept = decision.selected_concept;\n\nconst prompt = `${concept.video_prompt} Spoken voiceover tone: ${concept.voiceover_line}`.trim();\nconst payload = {\n  model: decision.video_model,\n  content: [\n    { type: 'text', text: prompt },\n    { type: 'image_url', image_url: { url: poster.poster_data_uri }, role: 'first_frame' }\n  ],\n  resolution: decision.video_resolution,\n  ratio: 'adaptive',\n  duration: Number(decision.duration_sec)\n};\n\nreturn [{\n  json: {\n    campaign_key: decision.campaign_key,\n    video_model: decision.video_model,\n    video_resolution: decision.video_resolution,\n    seedance_payload: payload\n  }\n}];"
+      }
+    },
+    {
+      "id": "04806d5f-7073-5c6b-b70d-28c4c4622804",
+      "name": "Submit Async Video Job",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        740
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.getapi.pro/api/v3/contents/generations/tasks",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.seedance_payload) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          },
+          "timeout": 120000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_GETAPI_HEADER_AUTH_CREDENTIAL",
+          "name": "GetAPI Header Auth"
+        }
+      },
+      "retryOnFail": false,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "6a02b318-4190-522f-b0dc-46533d8ff4f8",
+      "name": "Capture Video Task Handle",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1780,
+        740
+      ],
+      "parameters": {
+        "jsCode": "// Captures Seedance task_id and x-getapi-generation-id immediately so disconnects never cause double billing.\nconst decision = $('Parse Approval Decision').last().json;\nconst resp = $input.first().json || {};\nconst headers = resp.headers || {};\nconst body = resp.body || resp;\nconst taskId = String(body?.id || body?.data?.id || body?.task_id || '').trim();\nconst videoGenId = String(headers['x-getapi-generation-id'] || headers['X-GetAPI-Generation-Id'] || taskId).trim();\nconst accepted = Boolean(taskId && !resp.error && !body?.error);\n\nreturn [{\n  json: {\n    campaign_key: decision.campaign_key,\n    video_accepted: accepted,\n    video_task_id: taskId,\n    video_gen_id: videoGenId,\n    video_status: accepted ? 'queued' : 'submit_uncertain',\n    video_note: accepted ? '' : 'Video submission returned no task ID. Check your GetAPI console history before submitting again to avoid duplicate billing.'\n  }\n}];"
+      }
+    },
+    {
+      "id": "b0a46903-dcb5-592d-aa94-51efa3fb7c27",
+      "name": "Save Task ID to Ledger",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        2000,
+        740
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Ensure Campaign Ledger Table').first().json.id }}"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "campaign_key",
+              "condition": "eq",
+              "keyValue": "={{ $json.campaign_key }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "video_task_id": "={{ $json.video_task_id }}",
+            "video_gen_id": "={{ $json.video_gen_id }}",
+            "status": "={{ $json.video_status }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "campaign_key",
+              "type": "string",
+              "display": true,
+              "removed": true,
+              "readOnly": false,
+              "required": false,
+              "displayName": "campaign_key",
+              "defaultMatch": false
+            },
+            {
+              "id": "day",
+              "type": "string",
+              "display": true,
+              "removed": true,
+              "readOnly": false,
+              "required": false,
+              "displayName": "day",
+              "defaultMatch": false
+            },
+            {
+              "id": "product",
+              "type": "string",
+              "display": true,
+              "removed": true,
+              "readOnly": false,
+              "required": false,
+              "displayName": "product",
+              "defaultMatch": false
+            },
+            {
+              "id": "concept_title",
+              "type": "string",
+              "display": true,
+              "removed": true,
+              "readOnly": false,
+              "required": false,
+              "displayName": "concept_title",
+              "defaultMatch": false
+            },
+            {
+              "id": "tier",
+              "type": "string",
+              "display": true,
+              "removed": true,
+              "readOnly": false,
+              "required": false,
+              "displayName": "tier",
+              "defaultMatch": false
+            },
+            {
+              "id": "aspect_ratio",
+              "type": "string",
+              "display": true,
+              "removed": true,
+              "readOnly": false,
+              "required": false,
+              "displayName": "aspect_ratio",
+              "defaultMatch": false
+            },
+            {
+              "id": "poster_gen_id",
+              "type": "string",
+              "display": true,
+              "removed": true,
+              "readOnly": false,
+              "required": false,
+              "displayName": "poster_gen_id",
+              "defaultMatch": false
+            },
+            {
+              "id": "video_task_id",
+              "type": "string",
+              "display": true,
+              "removed": false,
+              "readOnly": false,
+              "required": false,
+              "displayName": "video_task_id",
+              "defaultMatch": false
+            },
+            {
+              "id": "video_gen_id",
+              "type": "string",
+              "display": true,
+              "removed": false,
+              "readOnly": false,
+              "required": false,
+              "displayName": "video_gen_id",
+              "defaultMatch": false
+            },
+            {
+              "id": "status",
+              "type": "string",
+              "display": true,
+              "removed": false,
+              "readOnly": false,
+              "required": false,
+              "displayName": "status",
+              "defaultMatch": false
+            },
+            {
+              "id": "estimated_usd",
+              "type": "number",
+              "display": true,
+              "removed": true,
+              "readOnly": false,
+              "required": false,
+              "displayName": "estimated_usd",
+              "defaultMatch": false
+            },
+            {
+              "id": "settled_usd",
+              "type": "number",
+              "display": true,
+              "removed": true,
+              "readOnly": false,
+              "required": false,
+              "displayName": "settled_usd",
+              "defaultMatch": false
+            },
+            {
+              "id": "receipt_ids",
+              "type": "string",
+              "display": true,
+              "removed": true,
+              "readOnly": false,
+              "required": false,
+              "displayName": "receipt_ids",
+              "defaultMatch": false
+            },
+            {
+              "id": "video_url",
+              "type": "string",
+              "display": true,
+              "removed": true,
+              "readOnly": false,
+              "required": false,
+              "displayName": "video_url",
+              "defaultMatch": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "4c27c092-01bf-5470-98af-ec7bee35f098",
+      "name": "Video Job Accepted?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2240,
+        740
+      ],
+      "parameters": {
+        "options": {},
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "84e1ed74-43f3-5750-8457-aae28a411f38",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "leftValue": "={{ $('Capture Video Task Handle').first().json.video_accepted }}",
+              "rightValue": ""
+            }
+          ]
+        },
+        "looseTypeValidation": true
+      }
+    },
+    {
+      "id": "e39ad465-ec04-5833-8766-b57ca7482c30",
+      "name": "Wait 20 Seconds",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        2460,
+        740
+      ],
+      "parameters": {
+        "amount": 20
+      },
+      "webhookId": "c37ae449-4c69-549d-a3c6-78006215a665"
+    },
+    {
+      "id": "cbfa2d01-f101-5404-8094-ac7ccf8acad3",
+      "name": "Poll Seedance Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2680,
+        740
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.getapi.pro/api/v3/contents/generations/tasks/{{ encodeURIComponent($('Capture Video Task Handle').first().json.video_task_id) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_GETAPI_HEADER_AUTH_CREDENTIAL",
+          "name": "GetAPI Header Auth"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "1f72809d-1fb0-5162-9fb1-c728856dba79",
+      "name": "Evaluate Poll Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2900,
+        740
+      ],
+      "parameters": {
+        "jsCode": "// Normalizes Seedance async status and enforces max_poll_attempts so the workflow never hangs.\nconst settings = $('Campaign Settings').first().json;\nconst handle = $('Capture Video Task Handle').first().json;\nconst maxPolls = Number(settings.max_poll_attempts || 45);\nconst pollAttempt = (typeof $runIndex === 'number' ? $runIndex : 0) + 1;\n\nconst resp = $input.first().json || {};\nconst body = resp.body || resp;\nconst rawStatus = String(body?.status || body?.data?.status || body?.output?.task_status || '').toLowerCase().trim();\nconst videoUrl = String(\n  body?.content?.video_url ||\n  body?.data?.content?.video_url ||\n  body?.video_url ||\n  body?.data?.video_url ||\n  ''\n).trim();\n\nconst succeeded = ['succeeded', 'completed', 'success', 'done'].includes(rawStatus);\nconst failed = ['failed', 'error', 'cancelled', 'canceled', 'expired'].includes(rawStatus);\n\nlet route = 'pending';\nlet videoStatus = rawStatus || 'running';\nlet videoNote = '';\n\nif (succeeded && videoUrl) {\n  route = 'succeeded';\n  videoStatus = 'succeeded';\n} else if (failed) {\n  route = 'terminal_error';\n  videoStatus = rawStatus || 'failed';\n  videoNote = String(body?.error?.message || body?.message || `Video task ended with status \"${videoStatus}\".`);\n} else if (pollAttempt >= maxPolls) {\n  route = 'terminal_error';\n  videoStatus = 'poll_timeout';\n  videoNote = `Stopped polling after ${pollAttempt} attempts. Do not resubmit; check task ${handle.video_task_id} in your GetAPI console.`;\n}\n\nreturn [{\n  json: {\n    route,\n    poll_attempt: pollAttempt,\n    max_polls: maxPolls,\n    video_task_id: handle.video_task_id,\n    video_gen_id: handle.video_gen_id,\n    video_status: videoStatus,\n    video_url: videoUrl,\n    video_note: videoNote\n  }\n}];"
+      }
+    },
+    {
+      "id": "f0b11fcb-a99c-5738-b597-056b4ba05fab",
+      "name": "Route Poll Status",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        3120,
+        740
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "outputKey": "Succeeded",
+              "conditions": {
+                "options": {
+                  "version": 2,
+                  "leftValue": "",
+                  "caseSensitive": true,
+                  "typeValidation": "loose"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "64c4d23a-755f-5ded-aaf9-d11be38b28be",
+                    "operator": {
+                      "name": "filter.operator.equals",
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "succeeded"
+                  }
+                ]
+              },
+              "renameOutput": true
+            },
+            {
+              "outputKey": "Pending",
+              "conditions": {
+                "options": {
+                  "version": 2,
+                  "leftValue": "",
+                  "caseSensitive": true,
+                  "typeValidation": "loose"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "44bc49f7-71b5-5adb-aa1d-b8e568248c82",
+                    "operator": {
+                      "name": "filter.operator.equals",
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "pending"
+                  }
+                ]
+              },
+              "renameOutput": true
+            },
+            {
+              "outputKey": "Failed or Timeout",
+              "conditions": {
+                "options": {
+                  "version": 2,
+                  "leftValue": "",
+                  "caseSensitive": true,
+                  "typeValidation": "loose"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "3a34f98b-24c1-5e84-b709-c9dd3727593b",
+                    "operator": {
+                      "name": "filter.operator.equals",
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "terminal_error"
+                  }
+                ]
+              },
+              "renameOutput": true
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "2e7299eb-7e24-53f3-9e1a-23f81b1807cc",
+      "name": "Download Finished MP4",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3120,
+        940
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.video_url }}",
+        "authentication": "none",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          },
+          "timeout": 120000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "95227904-b9f3-5847-9083-3bfcc06b7621",
+      "name": "Sticky Note - 7. Receipt Audit & Delivery",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        3440,
+        600
+      ],
+      "parameters": {
+        "content": "## 7. FinOps receipt audit & delivery\nQueries `/v1/generation` for every generation ID collected during this run, reconciles actual USD spend against the pre-flight estimate, updates the Data Table ledger, and displays assets with a 24-hour archive reminder.",
+        "width": 1360,
+        "height": 500,
+        "color": 7
+      }
+    },
+    {
+      "id": "8a8b6fa9-2a04-5234-8c43-2df30ec48e96",
+      "name": "Wait 3s for Settlement",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        3480,
+        740
+      ],
+      "parameters": {
+        "amount": 3
+      },
+      "webhookId": "5f72dbe0-96fc-533e-9c58-4e3d824fbff2"
+    },
+    {
+      "id": "b88e79aa-1f1e-5a83-8cb6-7e548b0ad786",
+      "name": "Collect Receipt IDs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3690,
+        740
+      ],
+      "parameters": {
+        "jsCode": "// Collects every unique x-getapi-generation-id observed during this run for deterministic USD auditing.\nconst safeLast = (name) => {\n  try {\n    return $(name).isExecuted ? ($(name).last()?.json ?? null) : null;\n  } catch {\n    return null;\n  }\n};\n\nconst candidates = [];\nconst pushId = (stage, id) => {\n  const clean = String(id || '').trim();\n  if (clean && !candidates.some((c) => c.generation_id === clean)) {\n    candidates.push({ stage, generation_id: clean });\n  }\n};\n\nconst audit = safeLast('Parse Photo Audit');\nif (audit) pushId('Visual QA', audit.audit_gen_id);\n\nconst qa = safeLast('Validate & Score Concepts');\nif (qa && Array.isArray(qa.draft_gen_ids)) {\n  qa.draft_gen_ids.forEach((id, i) => pushId(`Concept Draft #${i + 1}`, id));\n}\n\nconst poster = safeLast('Extract Poster & Receipt ID');\nif (poster) pushId('Hero Poster (Nano Banana 3)', poster.poster_gen_id);\n\nconst pf = safeLast('Mark Poster Failure');\nif (pf) pushId('Hero Poster (Nano Banana 3)', pf.poster_gen_id);\n\nconst vh = safeLast('Capture Video Task Handle');\nif (vh) pushId('Async Video (Seedance)', vh.video_gen_id);\n\nif (candidates.length === 0) {\n  return [{ json: { stage: 'none', generation_id: '' } }];\n}\nreturn candidates.map((c) => ({ json: c }));"
+      }
+    },
+    {
+      "id": "c62d0904-f76a-511f-9476-078b8f234ed0",
+      "name": "Fetch GetAPI Cost Receipt",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3900,
+        740
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.getapi.pro/v1/generation?id={{ encodeURIComponent($json.generation_id || '') }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_GETAPI_HEADER_AUTH_CREDENTIAL",
+          "name": "GetAPI Header Auth"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "cd336c6e-6051-5364-a35b-9b001f63f952",
+      "name": "Reconcile Costs & Build Page",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4110,
+        740
+      ],
+      "parameters": {
+        "jsCode": "// Aggregates /v1/generation USD receipts, computes estimate variance, and builds the final HTML delivery page.\nconst esc = (s) => String(s ?? '').replace(/[&<>\"']/g, (ch) => `&#${ch.charCodeAt(0)};`);\nconst safeLast = (name) => {\n  try {\n    return $(name).isExecuted ? ($(name).last()?.json ?? null) : null;\n  } catch {\n    return null;\n  }\n};\n\nconst photo = $('Encode & Validate Photo').first().json;\nconst decision = $('Parse Approval Decision').last().json;\nconst poster = safeLast('Extract Poster & Receipt ID');\nconst posterFail = safeLast('Mark Poster Failure');\nconst vh = safeLast('Capture Video Task Handle');\nconst poll = safeLast('Evaluate Poll Result');\nconst collected = $('Collect Receipt IDs').all().map((i) => i.json || {});\nconst receiptItems = $input.all().map((i) => i.json || {});\n\nlet settledUsd = 0;\nconst receiptIds = [];\nconst rowsHtml = [];\n\nreceiptItems.forEach((item, idx) => {\n  const stage = collected[idx]?.stage || 'Step';\n  const genId = collected[idx]?.generation_id || '';\n  if (!genId) return;\n  receiptIds.push(genId);\n  const data = item?.data || item?.body?.data || null;\n  if (data && data.total_cost_usd !== undefined) {\n    const cost = Number(data.total_cost_usd);\n    if (Number.isFinite(cost)) settledUsd += cost;\n    rowsHtml.push(`<tr><td>${esc(stage)}</td><td><code>${esc(genId)}</code></td><td>$${Number.isFinite(cost) ? cost.toFixed(6) : 'pending'}</td><td>${esc(data.billing_status || data.status || 'ok')}</td><td>${esc(data.latency_ms ?? '-')} ms</td></tr>`);\n  } else {\n    rowsHtml.push(`<tr><td>${esc(stage)}</td><td><code>${esc(genId)}</code></td><td>Pending settlement</td><td>check console</td><td>-</td></tr>`);\n  }\n});\n\nsettledUsd = Number(settledUsd.toFixed(6));\nconst estUsd = Number(decision.estimated_usd || 0);\nconst deltaUsd = Number((settledUsd - estUsd).toFixed(6));\n\nlet finalStatus = 'completed';\nlet videoUrl = '';\nlet mediaNote = '';\n\nif (posterFail) {\n  finalStatus = posterFail.final_status || 'poster_failed';\n  mediaNote = posterFail.status_note;\n} else if (decision.generate_video) {\n  if (poll && poll.route === 'succeeded' && poll.video_url) {\n    finalStatus = 'completed_with_video';\n    videoUrl = poll.video_url;\n  } else if (poll && poll.video_note) {\n    finalStatus = poll.video_status || 'video_incomplete';\n    mediaNote = poll.video_note;\n  } else if (vh && !vh.video_accepted) {\n    finalStatus = vh.video_status || 'submit_uncertain';\n    mediaNote = vh.video_note;\n  }\n} else {\n  finalStatus = 'poster_only_completed';\n}\n\nconst posterHtml = (poster && poster.poster_ok)\n  ? `<h3>Hero Poster (Nano Banana 3)</h3><p><img src=\"${poster.poster_data_uri}\" alt=\"Generated product poster\" style=\"max-width:420px;border-radius:8px;border:1px solid #e2e8f0;\" /></p>`\n  : '';\n\nconst videoHtml = videoUrl\n  ? `<h3>Campaign Video (${esc(decision.video_resolution)} · ${esc(decision.video_model)})</h3><p><video controls playsinline style=\"max-width:480px;border-radius:8px;\"><source src=\"${esc(videoUrl)}\" type=\"video/mp4\" /></video></p><p><a href=\"${esc(videoUrl)}\" target=\"_blank\" rel=\"noopener noreferrer\">Download MP4 (save within 24 hours)</a></p>`\n  : (mediaNote ? `<p style=\"color:#b45309\"><b>Video / recovery note:</b> ${esc(mediaNote)}</p>` : '');\n\nconst concept = decision.selected_concept || {};\nconst page = [\n  `<h2>${esc(photo.product_name)} — ${esc(concept.title || 'Campaign Output')}</h2>`,\n  `<p><b>Status:</b> ${esc(finalStatus)} | <b>Package:</b> ${esc(decision.tier)} | <b>Campaign ID:</b> <code>${esc(decision.campaign_key)}</code></p>`,\n  posterHtml,\n  videoHtml,\n  `<h3>Ready-to-Post Copy</h3>`,\n  `<p><b>Voiceover:</b> ${esc(concept.voiceover_line || '')}</p>`,\n  `<p><b>Caption:</b> ${esc(concept.social_caption || '')}</p>`,\n  `<h3>FinOps Cost Reconciliation (/v1/generation)</h3>`,\n  `<p><b>Estimated:</b> $${estUsd.toFixed(4)} | <b>Settled so far:</b> $${settledUsd.toFixed(6)} | <b>Delta:</b> ${deltaUsd < 0 ? '-$' + Math.abs(deltaUsd).toFixed(6) : '+$' + deltaUsd.toFixed(6)}</p>`,\n  `<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse:collapse;font-size:13px;\"><thead><tr><th>Stage</th><th>Generation ID</th><th>Settled USD</th><th>Status</th><th>Latency</th></tr></thead><tbody>${rowsHtml.join('') || '<tr><td colspan=\"5\">No receipts returned yet.</td></tr>'}</tbody></table>`,\n  `<p style=\"color:#64748b;font-size:12px;\">Remote generated media expires after 24 hours by default. Archive finished files to your own storage promptly. Inspect full logs at <a href=\"https://getapi.pro/console\" target=\"_blank\" rel=\"noopener noreferrer\">getapi.pro/console</a>.</p>`\n].join('');\n\nreturn [{\n  json: {\n    campaign_key: decision.campaign_key,\n    status: finalStatus,\n    settled_usd: settledUsd,\n    receipt_ids: receiptIds.join(','),\n    video_url: videoUrl,\n    page\n  }\n}];"
+      }
+    },
+    {
+      "id": "8b9e279f-33a6-5661-b2f7-8c5034b52f41",
+      "name": "Update Settled Ledger Row",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        4320,
+        740
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Ensure Campaign Ledger Table').first().json.id }}"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "campaign_key",
+              "condition": "eq",
+              "keyValue": "={{ $json.campaign_key }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "={{ $json.status }}",
+            "settled_usd": "={{ $json.settled_usd }}",
+            "receipt_ids": "={{ $json.receipt_ids }}",
+            "video_url": "={{ $json.video_url }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "campaign_key",
+              "type": "string",
+              "display": true,
+              "removed": true,
+              "readOnly": false,
+              "required": false,
+              "displayName": "campaign_key",
+              "defaultMatch": false
+            },
+            {
+              "id": "day",
+              "type": "string",
+              "display": true,
+              "removed": true,
+              "readOnly": false,
+              "required": false,
+              "displayName": "day",
+              "defaultMatch": false
+            },
+            {
+              "id": "product",
+              "type": "string",
+              "display": true,
+              "removed": true,
+              "readOnly": false,
+              "required": false,
+              "displayName": "product",
+              "defaultMatch": false
+            },
+            {
+              "id": "concept_title",
+              "type": "string",
+              "display": true,
+              "removed": true,
+              "readOnly": false,
+              "required": false,
+              "displayName": "concept_title",
+              "defaultMatch": false
+            },
+            {
+              "id": "tier",
+              "type": "string",
+              "display": true,
+              "removed": true,
+              "readOnly": false,
+              "required": false,
+              "displayName": "tier",
+              "defaultMatch": false
+            },
+            {
+              "id": "aspect_ratio",
+              "type": "string",
+              "display": true,
+              "removed": true,
+              "readOnly": false,
+              "required": false,
+              "displayName": "aspect_ratio",
+              "defaultMatch": false
+            },
+            {
+              "id": "poster_gen_id",
+              "type": "string",
+              "display": true,
+              "removed": true,
+              "readOnly": false,
+              "required": false,
+              "displayName": "poster_gen_id",
+              "defaultMatch": false
+            },
+            {
+              "id": "video_task_id",
+              "type": "string",
+              "display": true,
+              "removed": true,
+              "readOnly": false,
+              "required": false,
+              "displayName": "video_task_id",
+              "defaultMatch": false
+            },
+            {
+              "id": "video_gen_id",
+              "type": "string",
+              "display": true,
+              "removed": true,
+              "readOnly": false,
+              "required": false,
+              "displayName": "video_gen_id",
+              "defaultMatch": false
+            },
+            {
+              "id": "status",
+              "type": "string",
+              "display": true,
+              "removed": false,
+              "readOnly": false,
+              "required": false,
+              "displayName": "status",
+              "defaultMatch": false
+            },
+            {
+              "id": "estimated_usd",
+              "type": "number",
+              "display": true,
+              "removed": true,
+              "readOnly": false,
+              "required": false,
+              "displayName": "estimated_usd",
+              "defaultMatch": false
+            },
+            {
+              "id": "settled_usd",
+              "type": "number",
+              "display": true,
+              "removed": false,
+              "readOnly": false,
+              "required": false,
+              "displayName": "settled_usd",
+              "defaultMatch": false
+            },
+            {
+              "id": "receipt_ids",
+              "type": "string",
+              "display": true,
+              "removed": false,
+              "readOnly": false,
+              "required": false,
+              "displayName": "receipt_ids",
+              "defaultMatch": false
+            },
+            {
+              "id": "video_url",
+              "type": "string",
+              "display": true,
+              "removed": false,
+              "readOnly": false,
+              "required": false,
+              "displayName": "video_url",
+              "defaultMatch": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "d8a6a027-9452-5247-8bb0-9de680290c1b",
+      "name": "Deliver Assets & Cost Ledger",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.3,
+      "position": [
+        4530,
+        740
+      ],
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "showText",
+        "responseText": "={{ $('Reconcile Costs & Build Page').first().json.page }}",
+        "options": {}
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Product Brief Form": {
+      "main": [
+        [
+          {
+            "node": "Encode & Validate Photo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Encode & Validate Photo": {
+      "main": [
+        [
+          {
+            "node": "File Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "File Valid?": {
+      "main": [
+        [
+          {
+            "node": "Campaign Settings",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Stop With Guidance",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Campaign Settings": {
+      "main": [
+        [
+          {
+            "node": "Audit Product Photo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit Product Photo": {
+      "main": [
+        [
+          {
+            "node": "Parse Photo Audit",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Parse Photo Audit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Photo Audit": {
+      "main": [
+        [
+          {
+            "node": "Photo Usable?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Photo Usable?": {
+      "main": [
+        [
+          {
+            "node": "Fetch Live GetAPI Catalog",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Stop With Guidance",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Live GetAPI Catalog": {
+      "main": [
+        [
+          {
+            "node": "Ensure Campaign Ledger Table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ensure Campaign Ledger Table": {
+      "main": [
+        [
+          {
+            "node": "Load Today Spend & History",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Today Spend & History": {
+      "main": [
+        [
+          {
+            "node": "Compute Live Quotes & Budget",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute Live Quotes & Budget": {
+      "main": [
+        [
+          {
+            "node": "Budget Available?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Budget Available?": {
+      "main": [
+        [
+          {
+            "node": "Init Concept Loop",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Stop: Budget Reached",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Init Concept Loop": {
+      "main": [
+        [
+          {
+            "node": "Draft 3 Campaign Concepts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft 3 Campaign Concepts": {
+      "main": [
+        [
+          {
+            "node": "Validate & Score Concepts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate & Score Concepts": {
+      "main": [
+        [
+          {
+            "node": "Concepts Ready?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Concepts Ready?": {
+      "main": [
+        [
+          {
+            "node": "Build Approval Page",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Draft 3 Campaign Concepts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Approval Page": {
+      "main": [
+        [
+          {
+            "node": "Approve Concept & Tier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approve Concept & Tier": {
+      "main": [
+        [
+          {
+            "node": "Parse Approval Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Approval Decision": {
+      "main": [
+        [
+          {
+            "node": "Route Approval Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Approval Decision": {
+      "main": [
+        [
+          {
+            "node": "Render Hero Poster",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Draft 3 Campaign Concepts",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Approval Page",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Stop: Cancelled",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render Hero Poster": {
+      "main": [
+        [
+          {
+            "node": "Extract Poster & Receipt ID",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Poster Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Poster & Receipt ID": {
+      "main": [
+        [
+          {
+            "node": "Poster Succeeded?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Poster Succeeded?": {
+      "main": [
+        [
+          {
+            "node": "Save Campaign to Ledger",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Poster Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Campaign to Ledger": {
+      "main": [
+        [
+          {
+            "node": "Generate Video Too?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Video Too?": {
+      "main": [
+        [
+          {
+            "node": "Prepare Seedance Payload",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait 3s for Settlement",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Poster Failure": {
+      "main": [
+        [
+          {
+            "node": "Wait 3s for Settlement",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Seedance Payload": {
+      "main": [
+        [
+          {
+            "node": "Submit Async Video Job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Submit Async Video Job": {
+      "main": [
+        [
+          {
+            "node": "Capture Video Task Handle",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Capture Video Task Handle",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Capture Video Task Handle": {
+      "main": [
+        [
+          {
+            "node": "Save Task ID to Ledger",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Task ID to Ledger": {
+      "main": [
+        [
+          {
+            "node": "Video Job Accepted?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Video Job Accepted?": {
+      "main": [
+        [
+          {
+            "node": "Wait 20 Seconds",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait 3s for Settlement",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 20 Seconds": {
+      "main": [
+        [
+          {
+            "node": "Poll Seedance Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Poll Seedance Status": {
+      "main": [
+        [
+          {
+            "node": "Evaluate Poll Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluate Poll Result": {
+      "main": [
+        [
+          {
+            "node": "Route Poll Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Poll Status": {
+      "main": [
+        [
+          {
+            "node": "Download Finished MP4",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait 20 Seconds",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait 3s for Settlement",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Finished MP4": {
+      "main": [
+        [
+          {
+            "node": "Wait 3s for Settlement",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 3s for Settlement": {
+      "main": [
+        [
+          {
+            "node": "Collect Receipt IDs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect Receipt IDs": {
+      "main": [
+        [
+          {
+            "node": "Fetch GetAPI Cost Receipt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch GetAPI Cost Receipt": {
+      "main": [
+        [
+          {
+            "node": "Reconcile Costs & Build Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reconcile Costs & Build Page": {
+      "main": [
+        [
+          {
+            "node": "Update Settled Ledger Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Settled Ledger Row": {
+      "main": [
+        [
+          {
+            "node": "Deliver Assets & Cost Ledger",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}

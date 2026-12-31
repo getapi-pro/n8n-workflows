@@ -7,11 +7,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW_DIR = ROOT / "workflows"
-EXPECTED_COUNT = 6
+EXPECTED_COUNT = 7
 ASYNC_VIDEO_FILES = {
     "01-seedance-2.5-async-video-pipeline.json",
     "02-kling-wan-ecommerce-i2v-batch.json",
     "05-minimax-h3-video-and-speech-2.8-voiceover.json",
+}
+FLAGSHIP_ASYNC_FILE = "07-product-photo-to-poster-video-cost-ledger.json"
+PUBLIC_NO_AUTH_HTTP_URLS = {
+    "https://api.getapi.pro/api/public/catalog",
+    "={{ $json.video_url }}",
 }
 OFFICIAL_NODE_FILE = "06-official-node-banner-to-video-and-voiceover.json"
 FORBIDDEN_TOKENS = (
@@ -75,6 +80,8 @@ def main() -> int:
             if ntype == "n8n-nodes-base.httpRequest":
                 params = node.get("parameters", {})
                 url = str(params.get("url", ""))
+                if url in PUBLIC_NO_AUTH_HTTP_URLS and params.get("authentication") == "none":
+                    continue
                 assert "https://api.getapi.pro/" in url, f"Unexpected HTTP URL in {path.name}: {url}"
                 assert params.get("authentication") == "genericCredentialType", (
                     f"HTTP node {node['name']} in {path.name} must use genericCredentialType"
@@ -103,6 +110,14 @@ def main() -> int:
             for req in ("n8n-nodes-base.wait", "n8n-nodes-base.switch", "n8n-nodes-base.stopAndError"):
                 assert req in node_types, f"Async video workflow {path.name} missing {req}"
             assert "max_polls" in raw, f"Async video workflow {path.name} missing max_polls guard"
+
+        if path.name == FLAGSHIP_ASYNC_FILE:
+            for req in ("n8n-nodes-base.wait", "n8n-nodes-base.switch", "n8n-nodes-base.dataTable", "n8n-nodes-base.form"):
+                assert req in node_types, f"Flagship workflow {path.name} missing {req}"
+            assert "max_poll_attempts" in raw, f"Flagship workflow {path.name} missing max_poll_attempts guard"
+            for billable in ("Render Hero Poster", "Submit Async Video Job"):
+                bnode = next(n for n in nodes if n["name"] == billable)
+                assert bnode.get("retryOnFail") is False, f"{billable} must disable retryOnFail"
 
         if path.name == OFFICIAL_NODE_FILE:
             assert "n8n-nodes-getapi-pro.getApi" in node_types, f"{path.name} must use official GetAPI node"

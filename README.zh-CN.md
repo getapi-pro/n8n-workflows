@@ -7,8 +7,8 @@
   </p>
   <p>
     <a href="https://github.com/getapi-pro/n8n-workflows/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/getapi-pro/n8n-workflows/ci.yml?style=flat-square&label=CI" alt="CI" /></a>
-    <a href="#工作流模板清单"><img src="https://img.shields.io/badge/Templates-6-0d9488?style=flat-square" alt="6 套模板" /></a>
-    <a href="#快速导入与配置"><img src="https://img.shields.io/badge/n8n-v1.x-0f766e?style=flat-square" alt="n8n v1.x" /></a>
+    <a href="#工作流模板清单"><img src="https://img.shields.io/badge/Templates-7-0d9488?style=flat-square" alt="7 套模板" /></a>
+    <a href="#快速导入与配置"><img src="https://img.shields.io/badge/n8n-v1.x%20%7C%20v2.x-0f766e?style=flat-square" alt="n8n v1.x | v2.x" /></a>
     <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-334155?style=flat-square" alt="MIT 许可" /></a>
   </p>
   <p>
@@ -24,7 +24,7 @@
 
 | 路线 | 适用场景 | 编号 | 认证方式 |
 | :--- | :--- | :---: | :--- |
-| **内置 HTTP** | **n8n Cloud** 与零插件自托管实例 | `01–05` | 原生 **Header Auth**（`Authorization: Bearer sk-getapi-...`） |
+| **内置 HTTP** | **n8n Cloud** 与零插件自托管实例 | `01–05`、`07` | 原生 **Header Auth**（`Authorization: Bearer sk-getapi-...`） |
 | **官方节点** | **自托管 n8n**（需要二进制图生视频直连与动态模型下拉） | `06` | **`GetAPI API`** 凭证（`n8n-nodes-getapi-pro >= 0.2.0`） |
 
 > [!TIP]
@@ -44,18 +44,19 @@
 | [`04-multi-model-llm-smart-router-with-cost-receipt.json`](./workflows/04-multi-model-llm-smart-router-with-cost-receipt.json) | 内置 HTTP | `anthropic/claude-sonnet-4-6`（`/v1/messages`）、`openai/gpt-6.3-astra`（`/v1/responses`）与 `deepseek/deepseek-v4.1-flash-1214`（`/v1/chat/completions`） | 生产级 Webhook 路由：3 档智能分流、跨厂商自动容灾、`/v1/generation` 账单与缓存率核算、Google Sheets 成本台账与 Slack 告警 |
 | [`05-minimax-h3-video-and-speech-2.8-voiceover.json`](./workflows/05-minimax-h3-video-and-speech-2.8-voiceover.json) | 内置 HTTP | `minimax/minimax-h3`（`/v2/video_generation`）与 `minimax/speech-2.8-hd`（`/v1/t2a_v2`） | 并行提交视频（完整有界轮询）与 MP3 旁白合成 |
 | [`06-official-node-banner-to-video-and-voiceover.json`](./workflows/06-official-node-banner-to-video-and-voiceover.json) | 官方节点 | Nano Banana 3、Seedance 2.5 I2V、MiniMax Speech 2.8 HD、账单回执 | 上游图片二进制直连图生视频、输出 MP4/MP3 并核验美元回执 |
+| [`07-product-photo-to-poster-video-cost-ledger.json`](./workflows/07-product-photo-to-poster-video-cost-ledger.json) | 内置 HTTP | `openai/gpt-6.3-astra`、`gemini-nano-banana-3`、`bytedance/seedance-2.6-flash` 与 `seedance-2.6`、`/v1/generation` | 53 节点旗舰营销工坊（已实测 n8n 2.19.5 全链路跑通）：视觉质检止损、实时公开目录算价、Data Table 日预算与创意去重、多页表单人工审批、关闭自动重试的海报 + 首帧视频（`ratio: "adaptive"`）、有界轮询及逐笔 FinOps 美元实扣对账 |
 
 ---
 
 ## 快速导入与配置
 
-### 路线 A：内置 HTTP 节点（`01` – `05`）
+### 路线 A：内置 HTTP 节点（`01` – `05`、`07`）
 
 1. 前往 [getapi.pro/keys](https://getapi.pro/keys) 创建 API Key。
 2. 在 n8n 新建 **Header Auth** 凭证，命名为 `GetAPI Header Auth`：
    - **Name**：`Authorization`
    - **Value**：`Bearer sk-getapi-...`
-3. 通过 **Workflows / Import from File** 导入 `01` – `05` 任一 JSON，在 HTTP Request 节点绑定 `GetAPI Header Auth`，按画布 Sticky Note 提示执行即可。
+3. 通过 **Workflows / Import from File** 导入 `01` – `05` 或 `07` 任一 JSON，在 HTTP Request 节点绑定 `GetAPI Header Auth`，按画布 Sticky Note 提示执行即可。
 
 ### 路线 B：官方社区节点（`06`）
 

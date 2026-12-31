@@ -2,6 +2,15 @@
 
 All notable changes to `n8n-workflows` are documented in this file.
 
+## [1.1.0] - 2026-12-31
+
+### Added
+- **Flagship studio workflow (`07-product-photo-to-poster-video-cost-ledger.json`)**: 53-node native-only pipeline (45 action nodes + 8 canvas sticky notes) tested end-to-end in n8n 2.19.5 covering Form Trigger upload validation, GPT-6.3 Astra visual QA (`max_completion_tokens`), live `/api/public/catalog` USD pricing, `GetAPI_Campaign_Studio` Data Table daily budget enforcement and title deduplication, 3-concept drafting with self-healing QA retries, multi-page human approval form, retry-disabled Nano Banana 3 hero poster generation, Seedance 2.6 / 2.6 Flash first-frame async video (`ratio: "adaptive"`) with bounded polling, unauthenticated MP4 download, and `/v1/generation` FinOps USD reconciliation.
+
+### Changed
+- Expanded `tests/validate_workflows.py` to validate all 7 templates, allow least-privilege unauthenticated catalog reads and MP4 downloads, and enforce `retryOnFail: false` on billable media generation nodes.
+- Updated bilingual `README.md` and `README.zh-CN.md` badges and template tables (`Templates-7`, `n8n v1.x | v2.x`).
+
 ## [1.0.0] - 2026-12-20
 
 ### Added
